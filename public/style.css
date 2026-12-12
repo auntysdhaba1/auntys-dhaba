@@ -196,7 +196,12 @@ body {
   box-shadow: 0 8px 18px rgba(217, 122, 18, .30);
 }
 
-.btn-primary[disabled] { background: #cbb9a6; border-color: #cbb9a6; box-shadow: none; }
+.btn-primary[disabled] {
+  background: #dcd5cd;
+  border-color: #d3cbc2;
+  color: #8b8078;
+  box-shadow: none;
+}
 
 .btn-ghost { background: transparent; }
 .btn-sm { padding: 9px 12px; min-height: 40px; font-size: 14px; border-radius: 11px; }
@@ -207,6 +212,37 @@ body {
 .btn-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 /* ---------- customer token card ---------- */
+
+.scan-card { text-align: center; }
+
+.scan-badge {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: #fff3dd;
+  border: 1px solid #f0d4a4;
+  color: #8a5a00;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: .08em;
+  margin: 0 auto 14px;
+}
+
+.scan-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -.3px;
+  margin: 0 0 10px;
+  line-height: 1.3;
+}
+
+.qr-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
 
 .my-card { text-align: center; }
 
@@ -518,6 +554,18 @@ body {
 }
 
 .qr-box svg { display: block; width: 220px; height: 220px; }
+
+.qr-code-line {
+  font-size: 13px;
+  color: var(--ink);
+  background: #fff3dd;
+  border: 1px solid #f0d4a4;
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+}
+
+.qr-code-line b { letter-spacing: .12em; }
 
 .qr-url {
   font-size: 12.5px;

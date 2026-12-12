@@ -83,7 +83,7 @@ Anyone with the PIN can control the queue, so keep it to staff. Eight wrong trie
 
 | Action | What happens |
 | --- | --- |
-| **Get My Token** | Only works from the QR. The QR carries today's code; the page refuses to issue a token without it. One token per phone per day - the same phone can never take a second token the same day, even after it has been served, skipped or cancelled. |
+| **Get My Token** | Only works from the QR. The QR carries today's code; the page refuses to issue a token without it. One token per phone per day - the same phone can never take a second token the same day, even after it has been served, skipped or cancelled. Once the token is taken the button stays on screen but greys out and reads "Token #4 taken for today". |
 | **Serve** (on a waiting token) | That token becomes "Now Serving". The token that was being served is marked Served. |
 | **Done & Next** (top button) | Marks the current token Served and calls the next waiting one. |
 | **Serve / Done** (on the serving token) | Same as above: current one closes, next one is called. |

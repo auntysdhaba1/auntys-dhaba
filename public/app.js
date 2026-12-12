@@ -2,6 +2,7 @@
   'use strict';
 
   var POLL_MS = 3000;
+  var CODE_KEY = 'dhaba_entry_code';
 
   var el = {
     nowNumber: document.getElementById('nowNumber'),
@@ -9,8 +10,10 @@
     liveBadge: document.getElementById('liveBadge'),
     liveDot: document.getElementById('liveDot'),
     liveText: document.getElementById('liveText'),
+    scanCard: document.getElementById('scanCard'),
     getCard: document.getElementById('getCard'),
     getBtn: document.getElementById('getTokenBtn'),
+    getHint: document.getElementById('getHint'),
     alertBox: document.getElementById('alertBox'),
     myCard: document.getElementById('myCard'),
     myLabel: document.getElementById('myLabel'),
@@ -35,11 +38,32 @@
     return id;
   }
 
+  /* ---------- entry code from the QR ---------- */
+
+  function codeFromUrl() {
+    try { return new URLSearchParams(window.location.search).get('k') || ''; } catch (e) { return ''; }
+  }
+
+  function codeSaved() {
+    try {
+      var s = JSON.parse(localStorage.getItem(CODE_KEY) || 'null');
+      return (s && s.code) || '';
+    } catch (e) { return ''; }
+  }
+
+  function rememberCode(code) {
+    try { localStorage.setItem(CODE_KEY, JSON.stringify({ code: code })); } catch (e) {}
+  }
+
+  function forgetCode() {
+    try { localStorage.removeItem(CODE_KEY); } catch (e) {}
+  }
+
   var DEVICE = deviceId();
+  var CODE = codeFromUrl() || codeSaved();
   var busy = false;
   var timer = null;
   var delay = POLL_MS;
-  var lastStatus = null;
 
   /* ---------- ui ---------- */
 
@@ -59,7 +83,7 @@
     if (status === 'waiting') return 'Waiting';
     if (status === 'serving') return 'Your turn - come to the counter';
     if (status === 'served') return 'Served - thank you';
-    if (status === 'skipped') return 'Missed - please ask at the counter';
+    if (status === 'skipped') return 'Skipped';
     if (status === 'cancelled') return 'Cancelled';
     return status;
   }
@@ -69,6 +93,14 @@
     if (status === 'served') return 'pill done';
     if (status === 'skipped' || status === 'cancelled') return 'pill bad';
     return 'pill';
+  }
+
+  function showOnly(which) {
+    var mine = which === 'mine';
+    el.scanCard.className = 'card scan-card' + (which === 'scan' ? '' : ' hidden');
+    el.myCard.className = 'card my-card' + (mine ? '' : ' hidden');
+    // the button stays on screen once today's token is taken - it just greys out
+    el.getCard.className = 'card' + (which === 'get' || mine ? '' : ' hidden');
   }
 
   function render(state) {
@@ -90,62 +122,72 @@
 
     setLive(!!state.isOpen, state.isOpen ? 'Live' : 'Closed');
 
+    // the scanned code is good for today only
+    if (state.scanOk) {
+      if (CODE) rememberCode(CODE);
+    } else if (CODE) {
+      CODE = '';
+      forgetCode();
+    }
+
     var mine = state.myToken;
-    var last = state.myLastToken;
 
     if (mine) {
-      el.getCard.className = 'card hidden';
-      el.myCard.className = 'card my-card';
+      showOnly('mine');
       el.myLabel.textContent = 'Your Token';
       el.myNumber.textContent = '#' + mine.number;
       el.myPill.className = statusClass(mine.status);
       el.myPill.textContent = statusText(mine.status);
 
+      // one token per day: the button stays visible but greyed out
+      el.getBtn.disabled = true;
+      el.getBtn.textContent = 'Token #' + mine.number + ' taken for today';
+      el.getHint.textContent = 'You already have your token for today. One token per phone per day.';
+      showAlert('');
       if (mine.status === 'serving') {
         el.myAhead.innerHTML = '<strong>It is your turn.</strong> Please come to the counter now.';
-      } else if (mine.ahead > 0) {
-        el.myAhead.innerHTML = '<strong>' + mine.ahead + '</strong> ' +
-          (mine.ahead === 1 ? 'person is' : 'people are') + ' ahead of you.<br>Stay close - we call one at a time.';
+      } else if (mine.status === 'waiting') {
+        el.myAhead.innerHTML = mine.ahead > 0
+          ? '<strong>' + mine.ahead + '</strong> ' +
+            (mine.ahead === 1 ? 'person is' : 'people are') + ' ahead of you.<br>Stay close - we call one at a time.'
+          : 'You are next in line.';
+      } else if (mine.status === 'served') {
+        el.myAhead.innerHTML = 'Hope you enjoyed your meal.<br>One token per phone per day - see you tomorrow.';
+      } else if (mine.status === 'skipped') {
+        el.myAhead.innerHTML = 'You were marked as not present.<br>Please ask at the counter.';
       } else {
-        el.myAhead.innerHTML = 'You are next in line.';
+        el.myAhead.innerHTML = 'This token was cancelled.<br>Please ask at the counter.';
       }
-      lastStatus = mine.status;
       return;
     }
 
-    // no active token for this phone
-    if (last) {
-      el.getCard.className = 'card hidden';
-      el.myCard.className = 'card my-card';
-      el.myLabel.textContent = 'Your Last Token';
-      el.myNumber.textContent = '#' + last.number;
-      el.myPill.className = statusClass(last.status);
-      el.myPill.textContent = statusText(last.status);
-
-      if (last.status === 'served') {
-        el.myAhead.innerHTML = 'Hope you enjoyed your meal.' +
-          (state.isOpen ? '<br><br><button class="btn btn-dark" id="againBtn" type="button">Get a New Token</button>' : '');
-      } else if (last.status === 'skipped') {
-        el.myAhead.innerHTML = 'This token was skipped.' +
-          (state.isOpen ? '<br><br><button class="btn btn-dark" id="againBtn" type="button">Get a New Token</button>' : '');
-      } else {
-        el.myAhead.innerHTML = 'This token was cancelled. Please ask at the counter.';
-      }
-
-      var again = document.getElementById('againBtn');
-      if (again) again.addEventListener('click', function () { getToken(); });
-    } else {
-      el.getCard.className = 'card';
-      el.myCard.className = 'card my-card hidden';
-      el.getBtn.disabled = !state.isOpen;
-      el.getBtn.textContent = state.isOpen ? 'Get My Token' : 'Counter Closed';
+    // counter shut: say so plainly instead of asking them to scan
+    if (!state.isOpen) {
+      showOnly('get');
+      el.getBtn.disabled = true;
+      el.getBtn.textContent = 'Counter Closed';
+      el.getHint.textContent = 'The counter is closed for today.';
+      showAlert('');
+      return;
     }
+
+    if (!state.scanOk) {
+      showOnly('scan');
+      return;
+    }
+
+    showOnly('get');
+    el.getBtn.disabled = false;
+    el.getBtn.textContent = 'Get My Token';
+    el.getHint.textContent = 'One token per phone per day. Keep this screen open to see when it is your turn.';
+    showAlert('');
   }
 
   /* ---------- network ---------- */
 
   function fetchState() {
-    return fetch('/api/state?device=' + encodeURIComponent(DEVICE), { cache: 'no-store' })
+    var url = '/api/state?device=' + encodeURIComponent(DEVICE) + '&k=' + encodeURIComponent(CODE);
+    return fetch(url, { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         setLive(true, 'Live');
@@ -171,13 +213,19 @@
     fetch('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device: DEVICE })
+      body: JSON.stringify({ device: DEVICE, key: CODE })
     })
       .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
       .then(function (res) {
         busy = false;
         el.getBtn.textContent = 'Get My Token';
         if (!res.body.ok) {
+          if (res.body.error === 'scan_required') {
+            CODE = '';
+            forgetCode();
+            showOnly('scan');
+            return;
+          }
           showAlert(res.body.message || 'Could not get a token. Please try again.');
           el.getBtn.disabled = false;
           return;
