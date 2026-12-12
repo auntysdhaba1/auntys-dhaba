@@ -83,7 +83,7 @@ Anyone with the PIN can control the queue, so keep it to staff. Eight wrong trie
 
 | Action | What happens |
 | --- | --- |
-| **Get My Token** | Issues the next number. The very first token of the day becomes "Serving" immediately. A phone that already holds an active token gets the same token back instead of a new one. |
+| **Get My Token** | Only works from the QR. The QR carries today's code; the page refuses to issue a token without it. One token per phone per day - the same phone can never take a second token the same day, even after it has been served, skipped or cancelled. |
 | **Serve** (on a waiting token) | That token becomes "Now Serving". The token that was being served is marked Served. |
 | **Done & Next** (top button) | Marks the current token Served and calls the next waiting one. |
 | **Serve / Done** (on the serving token) | Same as above: current one closes, next one is called. |
@@ -115,13 +115,19 @@ Two mobile-data details worth knowing:
 - **Free Render sleeps after ~15 minutes idle.** The first customer to scan then waits 30-60 seconds for the page to wake. Fix: keep it awake with a free uptime pinger (e.g. cron-job.org) hitting `https://your-site/healthz` every 10 minutes, or use a paid always-on instance.
 - **Data use is tiny.** The customer page is about 25 KB in total (no images, no fonts, no framework) and then about 300 bytes every 3 seconds while it is open. If the phone's network drops, the page backs off to 30-second retries and reconnects by itself.
 
-## 6. The QR code
+## 6. The QR code and the scan gate
 
-In the admin page press **Show QR**. It shows the QR for your live customer URL, with a **Print** button and the link below it (tap to copy). Print it and stick it on the counter, tables or the door.
+In the admin page press **Show QR**. It shows the QR for your live customer URL plus **today's code**, with a **Print** button and the link below it (tap to copy). Print it and stick it on the counter, tables or the door.
 
-The QR always points at the site root (`https://your-site/`), so if you change domains, print a new one.
+How the gate works:
 
----
+- The QR opens a link like `https://your-site/?k=ynrtn2y4`. The 8-character code is stored on the server and changes **every day** and **every time you press Close Day or Start Day**.
+- Open the site without that code - typed the address, used an old bookmark, or a printed sheet from last week - and the page says *"Scan the QR code to get a token"* and there is no button to press. The server refuses too: a token request without the current code gets a `403 scan_required`.
+- A phone that has already scanned today keeps the code, so it can close the page and come back later and still see its token. It still cannot take a second token.
+
+Because the code rotates daily, **print a fresh QR each morning** (Show QR → Print) or keep the admin page's QR on a screen at the counter. An old printout stops working, which is exactly what makes the QR the gate.
+
+If you would rather print one QR once and never again, say so - that is a one-line change, but then the address alone is enough for anyone to take a token.
 
 ## 7. Files
 
@@ -155,6 +161,7 @@ POST /api/admin/next | close-day | start-day
 
 ## 8. Known limits
 
-- **One token per phone** is enforced with a device id kept in the phone's browser storage. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
+- **One token per phone per day** is enforced by a device id kept in the phone's browser storage, plus a server-side check that a device can only ever hold one token per business day. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
+- **The scan gate proves the customer opened the QR link, not that they are standing in the shop.** A customer can forward the scanned link to a friend, just as they could photograph the QR. What it does stop is anyone taking a token by simply knowing your website address. The friend's phone is still limited to one token of its own.
 - The app keeps one day's live queue plus up to 90 closed days of counts. It is not a billing or reporting system.
 - No SMS/notification when the token is called - customers watch the live screen. A "Now Serving" TV screen is just the customer page opened on any spare screen.

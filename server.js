@@ -17,10 +17,15 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
 // Public address customers will reach the app on, e.g. https://auntys-dhaba.onrender.com
 // Used for the QR code so it always points at the live site, never at localhost/LAN.
-const PUBLIC_URL = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+// A bare host name is accepted too - https:// is added automatically.
+const PUBLIC_URL = (function () {
+  let v = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+  return v;
+})();
 
-const APP_VERSION = 'v1.0.1';
-const BUILD_TIME = '12 Dec 2026, 6:35 pm IST';
+const APP_VERSION = 'v1.1.0';
+const BUILD_TIME = '13 Dec 2026, 9:15 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -36,10 +41,27 @@ function businessDate() {
   }).format(new Date());
 }
 
+/* The QR carries this code. No code, no token - that is what forces a real scan. */
+const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function newEntryCode() {
+  const bytes = crypto.randomBytes(8);
+  let out = '';
+  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return out;
+}
+
+function codeMatches(given) {
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(String(state.entryCode || '')).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 function emptyState() {
   return {
     day: businessDate(),
     isOpen: true,
+    entryCode: newEntryCode(),
     nextNumber: 1,
     currentTokenId: null,
     tokens: [],
@@ -57,6 +79,7 @@ function loadState() {
     if (parsed && Array.isArray(parsed.tokens)) {
       state = Object.assign(emptyState(), parsed);
       if (!Array.isArray(state.history)) state.history = [];
+      if (!state.entryCode) state.entryCode = newEntryCode();
     }
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('state load failed:', err.message);
@@ -126,10 +149,12 @@ function publicToken(t, deviceId) {
   };
 }
 
-function customerState(deviceId) {
+function customerState(deviceId, code) {
   const cur = currentToken();
-  const mine = deviceId ? state.tokens.find(t => t.deviceId === deviceId && isActive(t)) : null;
-  const last = state.tokens.filter(t => t.deviceId === deviceId).sort((a, b) => b.number - a.number)[0] || null;
+  // one token per device per day: any token of today, whatever its status
+  const mine = deviceId
+    ? state.tokens.filter(t => t.deviceId === deviceId).sort((a, b) => b.number - a.number)[0] || null
+    : null;
   return {
     ok: true,
     day: state.day,
@@ -138,7 +163,8 @@ function customerState(deviceId) {
     waitingCount: state.tokens.filter(t => t.status === 'waiting').length,
     lastIssued: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0,
     myToken: mine ? publicToken(mine, deviceId) : null,
-    myLastToken: !mine && last ? publicToken(last, deviceId) : null,
+    scanOk: !!(code && codeMatches(code)),
+    canGetToken: !mine && state.isOpen,
     stamp: STAMP
   };
 }
@@ -152,6 +178,7 @@ function adminState() {
     dayIsStale: state.day !== businessDate(),
     isOpen: state.isOpen,
     publicUrl: PUBLIC_URL || null,
+    entryCode: state.entryCode,
     nowServing: cur ? { id: cur.id, number: cur.number, since: cur.updatedAt } : null,
     counters: counters(),
     tokens: state.tokens.slice().sort(byNumber).map(t => ({
@@ -286,7 +313,7 @@ async function handle(req, res) {
   /* ---- customer ---- */
 
   if (p === '/api/state' && method === 'GET') {
-    return sendJson(res, 200, customerState(cleanDevice(url.searchParams.get('device'))));
+    return sendJson(res, 200, customerState(cleanDevice(url.searchParams.get('device')), url.searchParams.get('k')));
   }
 
   if (p === '/api/token' && method === 'POST') {
@@ -299,9 +326,20 @@ async function handle(req, res) {
       return sendJson(res, 409, { ok: false, error: 'closed', message: 'The counter is closed for today. Please ask at the counter.' });
     }
 
-    const existing = state.tokens.find(t => t.deviceId === device && isActive(t));
+    // The code lives inside the QR. Without it there is no token, so a token
+    // cannot be taken just by knowing the website address.
+    const key = String(body.key || '');
+    if (!codeMatches(key)) {
+      return sendJson(res, 403, {
+        ok: false, error: 'scan_required',
+        message: 'Please scan the QR code at the counter to get a token.'
+      });
+    }
+
+    // one token per device per day, whatever happened to that token
+    const existing = state.tokens.find(t => t.deviceId === device);
     if (existing) {
-      return sendJson(res, 200, { ok: true, already: true, token: publicToken(existing), state: customerState(device) });
+      return sendJson(res, 200, { ok: true, already: true, token: publicToken(existing), state: customerState(device, key) });
     }
 
     const now = new Date().toISOString();
@@ -318,7 +356,7 @@ async function handle(req, res) {
     // first token of the day is called automatically
     if (!currentToken()) { token.status = 'serving'; state.currentTokenId = token.id; }
     saveState();
-    return sendJson(res, 200, { ok: true, token: publicToken(token), state: customerState(device) });
+    return sendJson(res, 200, { ok: true, token: publicToken(token), state: customerState(device, key) });
   }
 
   /* ---- admin ---- */
@@ -399,6 +437,7 @@ async function handle(req, res) {
         state.nextNumber = 1;
         state.isOpen = false;
         state.day = businessDate();
+        state.entryCode = newEntryCode();   // tomorrow's QR is a new code
         saveState();
         return sendJson(res, 200, adminState());
       }
@@ -409,6 +448,7 @@ async function handle(req, res) {
         state.nextNumber = 1;
         state.isOpen = true;
         state.day = businessDate();
+        state.entryCode = newEntryCode();   // fresh code for the new day's QR
         saveState();
         return sendJson(res, 200, adminState());
       }

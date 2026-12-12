@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8c2f1e">
+<title>Aunty's Dhaba - Token</title>
+<link rel="stylesheet" href="/style.css?v=3">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">AD</div>
+      <div>
+        <div class="brand-name">Aunty's Dhaba</div>
+        <div class="brand-sub">Token counter</div>
+      </div>
+    </div>
+    <div class="live" id="liveBadge"><span class="dot" id="liveDot"></span><span id="liveText">Live</span></div>
+  </div>
+
+  <section class="card now-card">
+    <div class="label">Now Serving</div>
+    <div class="now-number empty" id="nowNumber">--</div>
+    <div class="now-sub" id="nowSub">Connecting...</div>
+  </section>
+
+  <!-- shown when the page was opened without scanning the QR -->
+  <section class="card scan-card hidden" id="scanCard">
+    <div class="scan-badge">QR</div>
+    <h2 class="scan-title">Scan the QR code to get a token</h2>
+    <p class="hint" style="text-align:left;">Tokens are given only from the QR code kept at the counter.
+      Open your phone camera, point it at the code on the counter or table, and tap
+      <strong>Get My Token</strong> on the page that opens.</p>
+  </section>
+
+  <section class="card hidden" id="getCard">
+    <button class="btn btn-primary" id="getTokenBtn" type="button">Get My Token</button>
+    <p class="hint">One token per phone per day. Keep this screen open to see when it is your turn.</p>
+    <div class="alert" id="alertBox"></div>
+  </section>
+
+  <section class="card my-card hidden" id="myCard">
+    <div class="label" id="myLabel">Your Token</div>
+    <div class="my-number" id="myNumber">--</div>
+    <div class="pill" id="myPill">Waiting</div>
+    <div class="ahead" id="myAhead"></div>
+  </section>
+
+  <div class="footer" id="stamp">Aunty's Dhaba</div>
+</div>
+<script src="/app.js?v=3"></script>
+</body>
+</html>
