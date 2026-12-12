@@ -4,7 +4,7 @@ A tiny, zero-dependency web app for a QR token queue.
 
 - **Customer** scans the QR stuck on the counter, taps **Get My Token**, and sees their token number plus a live "Now Serving" number. One token per phone.
 - **You (admin)** open `/admin`, unlock with the PIN, and get the whole token list with **Serve**, **Skip** and **Cancel** on every row. The queue moves on by itself after each action.
-- **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1.
+- **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1. A green **Open Shop** button sits in the big card at the top of the admin page whenever the counter is closed, so you can never be stuck looking for it.
 
 No build step, no database, no npm packages. One Node.js file serves everything.
 
@@ -90,7 +90,7 @@ Anyone with the PIN can control the queue, so keep it to staff. Eight wrong trie
 | **Skip** | Marks the token Skipped (customer did not turn up). If it was being served, the next waiting token is called automatically. |
 | **Cancel** | Marks the token Cancelled and removes it from the queue. If it was being served, the next waiting token is called automatically. |
 | **Call Next** | Calls the next waiting token without closing the current one (useful if you want to jump ahead). |
-| **Close Day** | Clears the queue to zero, saves today's counts in history, and sets the counter to closed. Press **Start Day** next morning; the first token is #1 again. |
+| **Close Day** | Clears the queue to zero, saves today's counts in history, and sets the counter to closed. Works even if the day had no customers. Next morning press the green **Open Shop** button at the top of the admin page; the first token is #1 again. |
 
 Tokens, counters and history survive a page reload and a server restart (as long as the disk is persistent).
 
@@ -117,17 +117,15 @@ Two mobile-data details worth knowing:
 
 ## 6. The QR code and the scan gate
 
-In the admin page press **Show QR**. It shows the QR for your live customer URL plus **today's code**, with a **Print** button and the link below it (tap to copy). Print it and stick it on the counter, tables or the door.
+In the admin page press **Show QR**. It shows the QR for your live customer URL plus the code, with a **Print** button and the link below it (tap to copy). Print it once and stick it on the counter, tables or the door - it keeps working every day.
 
 How the gate works:
 
-- The QR opens a link like `https://your-site/?k=ynrtn2y4`. The 8-character code is stored on the server and changes **every day** and **every time you press Close Day or Start Day**.
+- The QR opens a link like `https://your-site/?k=ynrtn2y4`. The 8-character code is stored on the server and stays the same from day to day, so the printed sheet never goes stale.
 - Open the site without that code - typed the address, used an old bookmark, or a printed sheet from last week - and the page says *"Scan the QR code to get a token"* and there is no button to press. The server refuses too: a token request without the current code gets a `403 scan_required`.
 - A phone that has already scanned today keeps the code, so it can close the page and come back later and still see its token. It still cannot take a second token.
 
-Because the code rotates daily, **print a fresh QR each morning** (Show QR → Print) or keep the admin page's QR on a screen at the counter. An old printout stops working, which is exactly what makes the QR the gate.
-
-If you would rather print one QR once and never again, say so - that is a one-line change, but then the address alone is enough for anyone to take a token.
+If a printed sheet ever needs to be retired, open **Show QR** and press **Issue a new code** - the code changes and every sheet printed before that moment stops working. You then print a fresh one.
 
 ## 7. Files
 

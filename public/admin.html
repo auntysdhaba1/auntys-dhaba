@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#8c2f1e">
 <meta name="robots" content="noindex, nofollow">
 <title>Aunty's Dhaba - Counter Admin</title>
-<link rel="stylesheet" href="/style.css?v=2">
+<link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
 
@@ -61,9 +61,12 @@
     <div class="label">Now Serving</div>
     <div class="now-number empty" id="nowNumber">--</div>
     <div class="now-sub" id="nowSub">No token called yet</div>
-    <div style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+    <div style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px;" id="openControls">
       <button class="btn btn-primary" id="nextBtn" type="button" style="font-size:16px;min-height:56px;">Call Next</button>
       <button class="btn" id="doneBtn" type="button" style="font-size:16px;min-height:56px;background:#fff3e2;border-color:#e9c6a6;color:#6d2315;">Done &amp; Next</button>
+    </div>
+    <div style="margin-top:16px;" id="closedControls">
+      <button class="btn btn-serve" id="openShopBtn" type="button" style="width:100%;font-size:17px;min-height:60px;font-weight:800;">Open Shop &middot; Start Day</button>
     </div>
   </section>
 
@@ -94,7 +97,6 @@
     <button class="btn btn-dark" id="qrBtn" type="button">Show QR</button>
     <button class="btn btn-cancel" id="closeDayBtn" type="button">Close Day</button>
   </div>
-  <button class="btn btn-serve hidden" id="startDayBtn" type="button" style="width:100%;margin-top:10px;">Start Day (open queue)</button>
 
   <p class="admin-note" id="adminNote"></p>
   <div class="footer" id="stamp">Aunty's Dhaba</div>
@@ -107,10 +109,13 @@
     <p>Print this and stick it at the counter or table.</p>
     <div class="qr-box" id="qrBox"></div>
     <div class="qr-url" id="qrUrl"></div>
+    <div class="qr-code-line" id="qrCodeLine"></div>
+    <p class="qr-note" id="qrNote">This code stays the same every day, so the printed sheet keeps working. One token per phone per day.</p>
     <div class="modal-actions">
       <button class="btn" id="qrPrintBtn" type="button">Print</button>
       <button class="btn btn-dark" id="qrCloseBtn" type="button">Close</button>
     </div>
+    <button class="btn btn-sm btn-ghost" id="newCodeBtn" type="button" style="width:100%;margin-top:10px;color:#b3261e;">Issue a new code (old printouts stop working)</button>
   </div>
 </div>
 
@@ -126,6 +131,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=2"></script>
+<script src="/admin.js?v=5"></script>
 </body>
 </html>

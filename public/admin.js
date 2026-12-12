@@ -239,7 +239,7 @@
     } else {
       $('nowNumber').textContent = state.isOpen ? '--' : 'Closed';
       $('nowNumber').className = 'now-number empty';
-      $('nowSub').textContent = state.isOpen ? 'No token called yet' : 'Day closed. Press Start Day to open.';
+      $('nowSub').textContent = state.isOpen ? 'No token called yet' : 'Day closed. Press Open Shop to start.';
     }
 
     $('stWaiting').textContent = state.counters.waiting;
@@ -247,11 +247,13 @@
     $('stSkipped').textContent = state.counters.skipped;
     $('stCancelled').textContent = state.counters.cancelled;
 
+    // the big action lives in the top card so it can never be missed
+    $('openControls').className = state.isOpen ? '' : 'hidden';
+    $('closedControls').className = state.isOpen ? 'hidden' : '';
     $('nextBtn').disabled = !state.isOpen || state.counters.waiting === 0;
     $('doneBtn').disabled = !state.isOpen || !state.nowServing;
     $('closeDayBtn').className = 'btn btn-cancel' + (state.isOpen ? '' : ' hidden');
-    $('startDayBtn').className = 'btn btn-serve' + (state.isOpen ? ' hidden' : '');
-    $('closeDayBtn').disabled = state.counters.total === 0;
+    $('closeDayBtn').disabled = false;
 
     var banner = $('banner');
     if (state.dayIsStale) {
@@ -259,7 +261,7 @@
       banner.textContent = 'This queue is from ' + fmtDay(state.day) + '. Close the day to start fresh with token #1.';
     } else if (!state.isOpen) {
       banner.className = 'banner';
-      banner.textContent = 'The counter is closed and the queue shows 0. Press "Start Day" when you open tomorrow.';
+      banner.textContent = 'The counter is closed. Press the green "Open Shop" button above to start today\'s queue.';
     } else {
       banner.className = 'banner hidden';
     }
@@ -367,10 +369,13 @@
     );
   });
 
-  $('startDayBtn').addEventListener('click', function () {
+  $('openShopBtn').addEventListener('click', function () {
+    if (busy) return;
+    busy = true;
     api('/api/admin/start-day', 'POST').then(function (res) {
+      busy = false;
       if (res.body && res.body.ok) render(res.body);
-    });
+    }).catch(function () { busy = false; });
   });
 
   $('chips').addEventListener('click', function (e) {
@@ -390,7 +395,13 @@
 
   function customerUrl() {
     var base = (lastState && lastState.publicUrl) || window.location.origin;
-    return String(base).replace(/\/+$/, '') + '/';
+    base = String(base).replace(/\/+$/, '');
+    var code = (lastState && lastState.entryCode) || '';
+    return base + '/' + (code ? '?k=' + encodeURIComponent(code) : '');
+  }
+
+  function entryCode() {
+    return (lastState && lastState.entryCode) || '';
   }
 
   function isLocalOrigin() {
@@ -408,6 +419,7 @@
   $('qrBtn').addEventListener('click', function () {
     var url = customerUrl();
     $('qrUrl').textContent = url;
+    $('qrCodeLine').innerHTML = 'Today\'s code: <b>' + entryCode() + '</b>';
     $('qrBox').innerHTML = buildQr(url);
     $('qrModal').className = 'modal-backdrop';
   });
@@ -426,14 +438,32 @@
       '<style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;text-align:center;padding:28px;color:#2b1a12;}' +
       'h1{font-size:22px;margin:0 0 4px;}p{color:#7d6555;font-size:14px;margin:0 0 18px;}' +
       'svg{width:300px;height:300px;}.u{font-size:12px;color:#7d6555;margin-top:14px;word-break:break-all;}' +
-      '.t{font-size:15px;font-weight:700;margin-top:10px;}</style></head><body>' +
+      '.t{font-size:15px;font-weight:700;margin-top:10px;}' +
+      '.c{font-size:13px;color:#7d6555;margin-top:6px;letter-spacing:.1em;}</style></head><body>' +
       '<h1>Aunty\'s Dhaba</h1><p>Scan to get your token</p>' + svg +
       '<div class="t">Scan &rarr; Get My Token</div>' +
+      '<div class="c">Today\'s code: ' + entryCode() + '</div>' +
       '<div class="u">' + url + '</div>' +
       '</body></html>'
     );
     w.document.close();
     setTimeout(function () { w.focus(); w.print(); }, 350);
+  });
+
+  $('newCodeBtn').addEventListener('click', function () {
+    askConfirm('Issue a new QR code?',
+      'The code inside the QR changes. Any sheet printed before this stops working - print a fresh one after.',
+      'New code',
+      function () {
+        api('/api/admin/new-code', 'POST').then(function (res) {
+          if (res.body && res.body.ok) {
+            render(res.body);
+            $('qrUrl').textContent = customerUrl();
+            $('qrCodeLine').innerHTML = 'Today\'s code: <b>' + entryCode() + '</b>';
+            $('qrBox').innerHTML = buildQr(customerUrl());
+          }
+        });
+      });
   });
 
   /* ------------------------------------------------------------------ */

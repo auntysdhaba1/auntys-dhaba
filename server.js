@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v1.1.1';
-const BUILD_TIME = '13 Dec 2026, 1:45 am IST';
+const APP_VERSION = 'v1.2.0';
+const BUILD_TIME = '13 Dec 2026, 2:40 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -437,7 +437,6 @@ async function handle(req, res) {
         state.nextNumber = 1;
         state.isOpen = false;
         state.day = businessDate();
-        state.entryCode = newEntryCode();   // tomorrow's QR is a new code
         saveState();
         return sendJson(res, 200, adminState());
       }
@@ -448,7 +447,12 @@ async function handle(req, res) {
         state.nextNumber = 1;
         state.isOpen = true;
         state.day = businessDate();
-        state.entryCode = newEntryCode();   // fresh code for the new day's QR
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/new-code') {
+        state.entryCode = newEntryCode();
         saveState();
         return sendJson(res, 200, adminState());
       }
