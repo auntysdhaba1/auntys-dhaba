@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: auntys-dhaba-token
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: "node server.js"
+    envVars:
+      - key: ADMIN_PIN
+        value: "2030"
+      # Set this to the live URL Render gives you, e.g. https://auntys-dhaba-token.onrender.com
+      # It is what the QR code points at, so customers on mobile data can reach it.
+      - key: PUBLIC_URL
+        sync: false
+      - key: NODE_VERSION
+        value: "20"

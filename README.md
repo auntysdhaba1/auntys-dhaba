@@ -1,0 +1,160 @@
+# Aunty's Dhaba - Token Queue
+
+A tiny, zero-dependency web app for a QR token queue.
+
+- **Customer** scans the QR stuck on the counter, taps **Get My Token**, and sees their token number plus a live "Now Serving" number. One token per phone.
+- **You (admin)** open `/admin`, unlock with the PIN, and get the whole token list with **Serve**, **Skip** and **Cancel** on every row. The queue moves on by itself after each action.
+- **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1.
+
+No build step, no database, no npm packages. One Node.js file serves everything.
+
+---
+
+## 1. Run it on your computer (2 minutes)
+
+Install [Node.js 18 or newer](https://nodejs.org), then:
+
+```bash
+cd token-queue
+npm start
+```
+
+Open:
+
+| Page | URL |
+| --- | --- |
+| Customer | http://localhost:3000/ |
+| Admin | http://localhost:3000/admin |
+
+Admin PIN is **2030** by default (change it - see below).
+
+To let your own phone scan the QR while testing, both devices must be on the same Wi-Fi: run `ipconfig` / `ifconfig` to get your computer's LAN IP, open `http://192.168.x.x:3000/admin`, and the QR shown there will use that address.
+
+---
+
+## 2. Put it online (so any phone can scan it)
+
+The app needs a Node host. Free tiers work fine for one counter.
+
+### Render (easiest)
+
+1. Push this folder to a GitHub repo.
+2. On [render.com](https://render.com): **New > Web Service**, pick the repo.
+3. Settings:
+   - **Runtime**: Node
+   - **Build command**: leave empty
+   - **Start command**: `node server.js`
+   - **Instance type**: Free
+4. Add environment variables:
+   - `ADMIN_PIN` - your own 4-digit PIN
+   - `PUBLIC_URL` - the live address Render gives you, e.g. `https://auntys-dhaba.onrender.com` (you can add it right after the first deploy, then redeploy once)
+5. Deploy. Render gives you a URL like `https://auntys-dhaba.onrender.com`.
+   - Customer page: `https://auntys-dhaba.onrender.com/`
+   - Admin page: `https://auntys-dhaba.onrender.com/admin`
+
+`render.yaml` in this folder does the same thing if you use **New > Blueprint**.
+
+### Railway / Fly.io / any VPS
+
+Start command `node server.js`, and make sure the `PORT` environment variable the host gives you is passed through (the app already reads it).
+
+### Important: where the queue is stored
+
+The queue lives in `data/state.json` inside the app folder (`DATA_DIR` env var changes the location). On **free** Render/Railway plans the disk is wiped when the service restarts, redeploys, or wakes from sleep - the queue would then be empty and numbering would restart at 1.
+
+For a shop that must never lose the day's queue:
+
+- Attach a **persistent disk** to the service (Render: paid plans; Railway: Volumes) mounted at `/data`, and set `DATA_DIR=/data`.
+- Or run it on any small VPS where the folder persists.
+
+If the queue is only for today and a reset is acceptable, the free plan is fine.
+
+---
+
+## 3. Change the PIN
+
+Set the `ADMIN_PIN` environment variable (host dashboard, or `ADMIN_PIN=4321 npm start` locally). If it is not set, the PIN is `2030`.
+
+Anyone with the PIN can control the queue, so keep it to staff. Eight wrong tries from one device blocks that device for 10 minutes.
+
+---
+
+## 4. How the queue behaves
+
+| Action | What happens |
+| --- | --- |
+| **Get My Token** | Issues the next number. The very first token of the day becomes "Serving" immediately. A phone that already holds an active token gets the same token back instead of a new one. |
+| **Serve** (on a waiting token) | That token becomes "Now Serving". The token that was being served is marked Served. |
+| **Done & Next** (top button) | Marks the current token Served and calls the next waiting one. |
+| **Serve / Done** (on the serving token) | Same as above: current one closes, next one is called. |
+| **Skip** | Marks the token Skipped (customer did not turn up). If it was being served, the next waiting token is called automatically. |
+| **Cancel** | Marks the token Cancelled and removes it from the queue. If it was being served, the next waiting token is called automatically. |
+| **Call Next** | Calls the next waiting token without closing the current one (useful if you want to jump ahead). |
+| **Close Day** | Clears the queue to zero, saves today's counts in history, and sets the counter to closed. Press **Start Day** next morning; the first token is #1 again. |
+
+Tokens, counters and history survive a page reload and a server restart (as long as the disk is persistent).
+
+---
+
+## 5. Does the QR work on customers' mobile data?
+
+Yes - that is exactly how it is meant to run, but the app must be **hosted on a public HTTPS address**. A QR can only carry a URL, so if the app is running on `localhost` or a `192.168.x.x` Wi-Fi address, the QR carries that address too and a customer's phone on 4G/5G cannot open it.
+
+What to do:
+
+1. Deploy to a host (Render/Railway/Fly - steps in section 2). The host gives you a public `https://...` address.
+2. Set `PUBLIC_URL` to that address, e.g. `PUBLIC_URL=https://auntys-dhaba.onrender.com`.
+3. Open `/admin` on the live site, press **Show QR**, print it.
+
+The QR now points at the live address and works on any phone, on any network, with no app to install.
+
+If you forget `PUBLIC_URL`, the app falls back to the address you opened the admin page on - fine when you are on the live site, wrong when you are on your laptop. The admin page shows an orange warning under the buttons whenever the QR would point at a local address.
+
+Two mobile-data details worth knowing:
+
+- **Free Render sleeps after ~15 minutes idle.** The first customer to scan then waits 30-60 seconds for the page to wake. Fix: keep it awake with a free uptime pinger (e.g. cron-job.org) hitting `https://your-site/healthz` every 10 minutes, or use a paid always-on instance.
+- **Data use is tiny.** The customer page is about 25 KB in total (no images, no fonts, no framework) and then about 300 bytes every 3 seconds while it is open. If the phone's network drops, the page backs off to 30-second retries and reconnects by itself.
+
+## 6. The QR code
+
+In the admin page press **Show QR**. It shows the QR for your live customer URL, with a **Print** button and the link below it (tap to copy). Print it and stick it on the counter, tables or the door.
+
+The QR always points at the site root (`https://your-site/`), so if you change domains, print a new one.
+
+---
+
+## 7. Files
+
+```
+token-queue/
+  server.js              all API + state logic (no dependencies)
+  package.json           start script
+  render.yaml            one-click Render blueprint
+  public/
+    index.html           customer page
+    app.js               customer logic (polls every 3 s)
+    admin.html           PIN screen + admin dashboard
+    admin.js             admin logic
+    style.css            styling for both pages
+    vendor/qrcode.js     QR generator (MIT, Kazuhiko Arase), runs in the browser
+  data/state.json        created at runtime: today's queue + history
+```
+
+API, if you ever want to hook up a display screen:
+
+```
+GET  /api/state?device=<id>     public queue state
+POST /api/token                 {device}            -> issue/return token
+POST /api/admin/login           {pin}               -> session token
+GET  /api/admin/state           header x-admin-token
+POST /api/admin/serve|skip|cancel   {id}
+POST /api/admin/next | close-day | start-day
+```
+
+---
+
+## 8. Known limits
+
+- **One token per phone** is enforced with a device id kept in the phone's browser storage. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
+- The app keeps one day's live queue plus up to 90 closed days of counts. It is not a billing or reporting system.
+- No SMS/notification when the token is called - customers watch the live screen. A "Now Serving" TV screen is just the customer page opened on any spare screen.

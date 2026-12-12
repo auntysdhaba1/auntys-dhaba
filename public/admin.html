@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8c2f1e">
+<meta name="robots" content="noindex, nofollow">
+<title>Aunty's Dhaba - Counter Admin</title>
+<link rel="stylesheet" href="/style.css?v=2">
+</head>
+<body>
+
+<!-- ---------------- PIN screen ---------------- -->
+<div class="pin-screen" id="pinScreen">
+  <div class="pin-box">
+    <div class="brand-mark" style="margin:0 auto;width:52px;height:52px;border-radius:15px;font-size:22px;">AD</div>
+    <h1 class="pin-title">Counter Admin</h1>
+    <p class="pin-sub">Aunty's Dhaba &middot; enter your 4-digit PIN</p>
+
+    <div class="pin-dots" id="pinDots">
+      <span class="pin-dot"></span><span class="pin-dot"></span>
+      <span class="pin-dot"></span><span class="pin-dot"></span>
+    </div>
+    <div class="pin-error" id="pinError"></div>
+
+    <div class="keypad" id="keypad">
+      <button class="key" data-k="1" type="button">1</button>
+      <button class="key" data-k="2" type="button">2</button>
+      <button class="key" data-k="3" type="button">3</button>
+      <button class="key" data-k="4" type="button">4</button>
+      <button class="key" data-k="5" type="button">5</button>
+      <button class="key" data-k="6" type="button">6</button>
+      <button class="key" data-k="7" type="button">7</button>
+      <button class="key" data-k="8" type="button">8</button>
+      <button class="key" data-k="9" type="button">9</button>
+      <button class="key fn" data-k="clear" type="button">Clear</button>
+      <button class="key" data-k="0" type="button">0</button>
+      <button class="key fn" data-k="back" type="button">Back</button>
+    </div>
+    <p class="hint">Customer screen: <a href="/" id="custLink" style="color:#8c2f1e;">open token page</a></p>
+  </div>
+</div>
+
+<!-- ---------------- dashboard ---------------- -->
+<div class="wrap admin-wrap hidden" id="dashScreen">
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">AD</div>
+      <div>
+        <div class="brand-name">Counter Admin</div>
+        <div class="brand-sub" id="dayLabel">Aunty's Dhaba</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-sm btn-ghost" id="logoutBtn" type="button">Lock</button>
+    </div>
+  </div>
+
+  <section class="card now-card">
+    <div class="label">Now Serving</div>
+    <div class="now-number empty" id="nowNumber">--</div>
+    <div class="now-sub" id="nowSub">No token called yet</div>
+    <div style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <button class="btn btn-primary" id="nextBtn" type="button" style="font-size:16px;min-height:56px;">Call Next</button>
+      <button class="btn" id="doneBtn" type="button" style="font-size:16px;min-height:56px;background:#fff3e2;border-color:#e9c6a6;color:#6d2315;">Done &amp; Next</button>
+    </div>
+  </section>
+
+  <div class="stat-row">
+    <div class="stat"><b id="stWaiting">0</b><span>Waiting</span></div>
+    <div class="stat"><b id="stServed">0</b><span>Served</span></div>
+    <div class="stat"><b id="stSkipped">0</b><span>Skipped</span></div>
+    <div class="stat"><b id="stCancelled">0</b><span>Cancelled</span></div>
+  </div>
+
+  <div class="banner hidden" id="banner"></div>
+  <div class="banner hidden" id="urlWarn"></div>
+
+  <div class="section-head">
+    <h2>Tokens</h2>
+    <div class="chips" id="chips">
+      <button class="chip on" data-filter="queue" type="button">Queue</button>
+      <button class="chip" data-filter="all" type="button">All</button>
+      <button class="chip" data-filter="done" type="button">Done</button>
+    </div>
+  </div>
+
+  <div class="token-list" id="tokenList">
+    <div class="empty-row">Loading...</div>
+  </div>
+
+  <div class="bottom-actions">
+    <button class="btn btn-dark" id="qrBtn" type="button">Show QR</button>
+    <button class="btn btn-cancel" id="closeDayBtn" type="button">Close Day</button>
+  </div>
+  <button class="btn btn-serve hidden" id="startDayBtn" type="button" style="width:100%;margin-top:10px;">Start Day (open queue)</button>
+
+  <p class="admin-note" id="adminNote"></p>
+  <div class="footer" id="stamp">Aunty's Dhaba</div>
+</div>
+
+<!-- ---------------- modals ---------------- -->
+<div class="modal-backdrop hidden" id="qrModal">
+  <div class="modal">
+    <h3>Scan to get a token</h3>
+    <p>Print this and stick it at the counter or table.</p>
+    <div class="qr-box" id="qrBox"></div>
+    <div class="qr-url" id="qrUrl"></div>
+    <div class="modal-actions">
+      <button class="btn" id="qrPrintBtn" type="button">Print</button>
+      <button class="btn btn-dark" id="qrCloseBtn" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop hidden" id="confirmModal">
+  <div class="modal">
+    <h3 id="confirmTitle">Are you sure?</h3>
+    <p id="confirmText"></p>
+    <div class="modal-actions">
+      <button class="btn" id="confirmNo" type="button">Cancel</button>
+      <button class="btn btn-cancel" id="confirmYes" type="button">Yes</button>
+    </div>
+  </div>
+</div>
+
+<script src="/vendor/qrcode.js?v=1"></script>
+<script src="/admin.js?v=2"></script>
+</body>
+</html>

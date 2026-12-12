@@ -1,0 +1,440 @@
+'use strict';
+/**
+ * Aunty's Dhaba - Token Queue server
+ * Zero dependencies. State is kept in a JSON file (DATA_DIR/state.json).
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT || 3000);
+const ADMIN_PIN = String(process.env.ADMIN_PIN || '2030');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+
+// Public address customers will reach the app on, e.g. https://auntys-dhaba.onrender.com
+// Used for the QR code so it always points at the live site, never at localhost/LAN.
+const PUBLIC_URL = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+
+const APP_VERSION = 'v1.0.1';
+const BUILD_TIME = '12 Dec 2026, 6:35 pm IST';
+const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
+
+const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
+const MAX_HISTORY = 90;                // keep 90 closed days
+
+/* ------------------------------------------------------------------ */
+/* state                                                               */
+/* ------------------------------------------------------------------ */
+
+function businessDate() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+}
+
+function emptyState() {
+  return {
+    day: businessDate(),
+    isOpen: true,
+    nextNumber: 1,
+    currentTokenId: null,
+    tokens: [],
+    history: [],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+let state = emptyState();
+
+function loadState() {
+  try {
+    const raw = fs.readFileSync(STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.tokens)) {
+      state = Object.assign(emptyState(), parsed);
+      if (!Array.isArray(state.history)) state.history = [];
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('state load failed:', err.message);
+  }
+}
+
+function saveState() {
+  state.updatedAt = new Date().toISOString();
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = STATE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+    fs.renameSync(tmp, STATE_FILE);
+  } catch (err) {
+    console.error('state save failed:', err.message);
+  }
+}
+
+loadState();
+
+/* ------------------------------------------------------------------ */
+/* helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const ACTIVE = new Set(['waiting', 'serving']);
+
+function byNumber(a, b) { return a.number - b.number; }
+function isActive(t) { return ACTIVE.has(t.status); }
+function activeTokens() { return state.tokens.filter(isActive).sort(byNumber); }
+function currentToken() {
+  if (!state.currentTokenId) return null;
+  const t = state.tokens.find(x => x.id === state.currentTokenId);
+  return t && t.status === 'serving' ? t : null;
+}
+function findToken(id) { return state.tokens.find(t => t.id === id) || null; }
+
+function counters() {
+  const c = { waiting: 0, serving: 0, served: 0, skipped: 0, cancelled: 0, total: state.tokens.length };
+  for (const t of state.tokens) if (c[t.status] !== undefined) c[t.status]++;
+  return c;
+}
+
+/** Mark the current token served (if any) and hand the counter to the next waiting one. */
+function advance() {
+  const cur = currentToken();
+  if (cur) { cur.status = 'served'; cur.updatedAt = new Date().toISOString(); }
+  const next = state.tokens.filter(t => t.status === 'waiting').sort(byNumber)[0] || null;
+  if (next) {
+    next.status = 'serving';
+    next.updatedAt = new Date().toISOString();
+    state.currentTokenId = next.id;
+  } else {
+    state.currentTokenId = null;
+  }
+}
+
+function publicToken(t, deviceId) {
+  if (!t) return null;
+  const active = activeTokens();
+  const idx = active.findIndex(x => x.id === t.id);
+  return {
+    number: t.number,
+    status: t.status,
+    ahead: idx > 0 ? idx : 0,
+    position: idx >= 0 ? idx + 1 : null,
+    active: isActive(t)
+  };
+}
+
+function customerState(deviceId) {
+  const cur = currentToken();
+  const mine = deviceId ? state.tokens.find(t => t.deviceId === deviceId && isActive(t)) : null;
+  const last = state.tokens.filter(t => t.deviceId === deviceId).sort((a, b) => b.number - a.number)[0] || null;
+  return {
+    ok: true,
+    day: state.day,
+    isOpen: state.isOpen,
+    nowServing: cur ? cur.number : null,
+    waitingCount: state.tokens.filter(t => t.status === 'waiting').length,
+    lastIssued: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0,
+    myToken: mine ? publicToken(mine, deviceId) : null,
+    myLastToken: !mine && last ? publicToken(last, deviceId) : null,
+    stamp: STAMP
+  };
+}
+
+function adminState() {
+  const cur = currentToken();
+  return {
+    ok: true,
+    day: state.day,
+    today: businessDate(),
+    dayIsStale: state.day !== businessDate(),
+    isOpen: state.isOpen,
+    publicUrl: PUBLIC_URL || null,
+    nowServing: cur ? { id: cur.id, number: cur.number, since: cur.updatedAt } : null,
+    counters: counters(),
+    tokens: state.tokens.slice().sort(byNumber).map(t => ({
+      id: t.id, number: t.number, status: t.status,
+      createdAt: t.createdAt, updatedAt: t.updatedAt
+    })),
+    history: state.history.slice(0, 30),
+    stamp: STAMP
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* admin sessions                                                      */
+/* ------------------------------------------------------------------ */
+
+const sessions = new Map();   // token -> expiry ms
+const loginAttempts = new Map(); // ip -> {count, firstAt}
+
+function pinMatches(pin) {
+  const a = crypto.createHash('sha256').update(String(pin)).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_PIN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function newSession() {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, Date.now() + SESSION_MS);
+  return token;
+}
+
+function validSession(token) {
+  if (!token) return false;
+  const exp = sessions.get(token);
+  if (!exp) return false;
+  if (exp < Date.now()) { sessions.delete(token); return false; }
+  return true;
+}
+
+function rateLimited(ip) {
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (!rec || now - rec.firstAt > 10 * 60 * 1000) {
+    loginAttempts.set(ip, { count: 1, firstAt: now });
+    return false;
+  }
+  rec.count++;
+  return rec.count > 8;
+}
+
+/* ------------------------------------------------------------------ */
+/* http plumbing                                                       */
+/* ------------------------------------------------------------------ */
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json'
+};
+
+function sendJson(res, code, body) {
+  const data = JSON.stringify(body);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(data),
+    'Cache-Control': 'no-store'
+  });
+  res.end(data);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', c => {
+      size += c.length;
+      if (size > 20000) { reject(new Error('body too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(res, urlPath) {
+  let rel = urlPath === '/' ? '/index.html' : urlPath;
+  if (rel === '/admin' || rel === '/admin/') rel = '/admin.html';
+  const full = path.normalize(path.join(PUBLIC_DIR, rel));
+  if (!full.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('Forbidden'); }
+  fs.readFile(full, (err, data) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    const type = MIME[path.extname(full).toLowerCase()] || 'application/octet-stream';
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': data.length,
+      'Cache-Control': path.extname(full) === '.html' ? 'no-store' : 'public, max-age=300'
+    });
+    res.end(data);
+  });
+}
+
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  return (fwd ? String(fwd).split(',')[0].trim() : req.socket.remoteAddress) || 'unknown';
+}
+
+function cleanDevice(id) {
+  if (typeof id !== 'string') return null;
+  const v = id.replace(/[^A-Za-z0-9_-]/g, '');
+  return v.length >= 6 && v.length <= 64 ? v : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* routes                                                              */
+/* ------------------------------------------------------------------ */
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  const p = url.pathname;
+  const method = req.method;
+
+  if (p === '/healthz') return sendJson(res, 200, { ok: true, stamp: STAMP });
+
+  /* ---- customer ---- */
+
+  if (p === '/api/state' && method === 'GET') {
+    return sendJson(res, 200, customerState(cleanDevice(url.searchParams.get('device'))));
+  }
+
+  if (p === '/api/token' && method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad_request' }); }
+    const device = cleanDevice(body.device);
+    if (!device) return sendJson(res, 400, { ok: false, error: 'bad_device', message: 'Refresh the page and try again.' });
+
+    if (!state.isOpen) {
+      return sendJson(res, 409, { ok: false, error: 'closed', message: 'The counter is closed for today. Please ask at the counter.' });
+    }
+
+    const existing = state.tokens.find(t => t.deviceId === device && isActive(t));
+    if (existing) {
+      return sendJson(res, 200, { ok: true, already: true, token: publicToken(existing), state: customerState(device) });
+    }
+
+    const now = new Date().toISOString();
+    const token = {
+      id: crypto.randomBytes(8).toString('hex'),
+      number: state.nextNumber,
+      status: 'waiting',
+      deviceId: device,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.nextNumber++;
+    state.tokens.push(token);
+    // first token of the day is called automatically
+    if (!currentToken()) { token.status = 'serving'; state.currentTokenId = token.id; }
+    saveState();
+    return sendJson(res, 200, { ok: true, token: publicToken(token), state: customerState(device) });
+  }
+
+  /* ---- admin ---- */
+
+  if (p === '/api/admin/login' && method === 'POST') {
+    const ip = clientIp(req);
+    let body;
+    try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad_request' }); }
+    if (rateLimited(ip)) return sendJson(res, 429, { ok: false, error: 'too_many', message: 'Too many attempts. Wait 10 minutes.' });
+    if (!pinMatches(body.pin == null ? '' : body.pin)) {
+      return sendJson(res, 401, { ok: false, error: 'bad_pin', message: 'Wrong PIN.' });
+    }
+    loginAttempts.delete(ip);
+    return sendJson(res, 200, { ok: true, session: newSession(), expiresIn: SESSION_MS });
+  }
+
+  if (p.startsWith('/api/admin/')) {
+    const token = req.headers['x-admin-token'] || url.searchParams.get('session');
+    if (!validSession(String(token || ''))) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    const session = String(token);
+
+    if (p === '/api/admin/state' && method === 'GET') return sendJson(res, 200, adminState());
+
+    if (p === '/api/admin/logout' && method === 'POST') {
+      sessions.delete(session);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad_request' }); }
+
+      if (p === '/api/admin/serve' || p === '/api/admin/skip' || p === '/api/admin/cancel') {
+        const t = findToken(String(body.id || ''));
+        if (!t) return sendJson(res, 404, { ok: false, error: 'not_found', message: 'That token no longer exists.' });
+        if (!isActive(t)) return sendJson(res, 409, { ok: false, error: 'closed_token', message: 'Token #' + t.number + ' is already ' + t.status + '.' });
+
+        if (p === '/api/admin/serve') {
+          if (t.status === 'serving') {
+            advance(); // done -> next customer
+          } else {
+            const cur = currentToken();
+            if (cur && cur.id !== t.id) { cur.status = 'served'; cur.updatedAt = new Date().toISOString(); }
+            t.status = 'serving';
+            t.updatedAt = new Date().toISOString();
+            state.currentTokenId = t.id;
+          }
+        } else if (p === '/api/admin/skip') {
+          t.status = 'skipped';
+          t.updatedAt = new Date().toISOString();
+          if (state.currentTokenId === t.id) advance();
+        } else {
+          t.status = 'cancelled';
+          t.updatedAt = new Date().toISOString();
+          if (state.currentTokenId === t.id) advance();
+        }
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/next') {
+        advance();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/close-day') {
+        const c = counters();
+        state.history.unshift({
+          day: state.day,
+          closedAt: new Date().toISOString(),
+          counters: c,
+          lastNumber: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0
+        });
+        state.history = state.history.slice(0, MAX_HISTORY);
+        state.tokens = [];
+        state.currentTokenId = null;
+        state.nextNumber = 1;
+        state.isOpen = false;
+        state.day = businessDate();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/start-day') {
+        state.tokens = [];
+        state.currentTokenId = null;
+        state.nextNumber = 1;
+        state.isOpen = true;
+        state.day = businessDate();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+    }
+    return sendJson(res, 404, { ok: false, error: 'not_found' });
+  }
+
+  if (method === 'GET') return serveStatic(res, p);
+  res.writeHead(405); res.end('Method not allowed');
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch(err => {
+    console.error('request failed:', err);
+    if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'server_error' });
+    else res.end();
+  });
+});
+
+server.listen(PORT, () => {
+  console.log('Aunty\'s Dhaba token queue ' + STAMP);
+  console.log('Customer page : http://localhost:' + PORT + '/');
+  console.log('Admin page    : http://localhost:' + PORT + '/admin');
+  console.log('Admin PIN     : ' + (process.env.ADMIN_PIN ? 'set from ADMIN_PIN env var' : 'default 2030 (set ADMIN_PIN to change)'));
+  console.log('State file    : ' + STATE_FILE);
+  console.log('QR points to  : ' + (PUBLIC_URL || 'this server\'s address (set PUBLIC_URL when hosted)'));
+});
+
+process.on('SIGTERM', () => { saveState(); server.close(() => process.exit(0)); });

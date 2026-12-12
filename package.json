@@ -1,0 +1,14 @@
+{
+  "name": "dhaba-token-queue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QR token queue for Aunty's Dhaba: customers scan, get a token; admin serves, skips or cancels with a PIN.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
