@@ -381,7 +381,10 @@
       'Close day',
       function () {
         api('/api/admin/close-day', 'POST').then(function (res) {
-          if (res.body && res.body.ok) render(res.body);
+          if (res.body && res.body.ok) {
+            render(res.body);
+            if (currentTab === 'history') loadHistory();
+          }
         });
       }
     );
@@ -555,15 +558,335 @@
     if (e.key === 'Enter') $('dishPrice').focus();
   });
 
+  var currentTab = 'queue';
+
   $('tabs').addEventListener('click', function (e) {
     var tab = e.target.closest('.tab');
     if (!tab) return;
-    var which = tab.getAttribute('data-tab');
+    currentTab = tab.getAttribute('data-tab');
     Array.prototype.forEach.call($('tabs').children, function (c) { c.className = 'tab'; });
     tab.className = 'tab on';
-    $('queuePanel').className = which === 'queue' ? '' : 'hidden';
-    $('menuPanel').className = which === 'menu' ? '' : 'hidden';
-    if (lastState) render(lastState);
+    $('queuePanel').className = currentTab === 'queue' ? '' : 'hidden';
+    $('menuPanel').className = currentTab === 'menu' ? '' : 'hidden';
+    $('historyPanel').className = currentTab === 'history' ? '' : 'hidden';
+    if (currentTab === 'history') loadHistory();
+    else if (lastState) render(lastState);
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* history tab                                                         */
+  /* ------------------------------------------------------------------ */
+
+  var histRows = null;
+  var histRange = 'day';
+  var RANGE_META = {
+    day: { buckets: 14, label: 'last 14 days' },
+    week: { buckets: 12, label: 'last 12 weeks' },
+    month: { buckets: 12, label: 'last 12 months' },
+    year: { buckets: 6, label: 'last 6 years' }
+  };
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function shortDate(dayStr) {
+    var p = String(dayStr).split('-');
+    return Number(p[2]) + ' ' + (MONTHS[Number(p[1]) - 1] || '');
+  }
+
+  function bucketKey(dayStr, range) {
+    if (range === 'day') return dayStr;
+    if (range === 'month') return dayStr.slice(0, 7);
+    if (range === 'year') return dayStr.slice(0, 4);
+    var d = new Date(dayStr + 'T00:00:00Z');
+    var dow = (d.getUTCDay() + 6) % 7;           // Monday = 0
+    return new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
+  }
+
+  function bucketLabel(key, range) {
+    if (range === 'day' || range === 'week') return shortDate(key);
+    if (range === 'month') {
+      var p = key.split('-');
+      return MONTHS[Number(p[1]) - 1] + " '" + p[0].slice(2);
+    }
+    return key;
+  }
+
+  function aggregate(range) {
+    var map = {};
+    (histRows || []).forEach(function (r) {
+      var k = bucketKey(r.day, range);
+      var b = map[k];
+      if (!b) {
+        b = map[k] = {
+          key: k, tokens: 0, revenue: 0, served: 0, skipped: 0,
+          cancelled: 0, waiting: 0, days: 0, dishes: {}
+        };
+      }
+      b.tokens += r.total;
+      b.revenue += r.revenue;
+      b.served += r.byStatus.served || 0;
+      b.skipped += r.byStatus.skipped || 0;
+      b.cancelled += r.byStatus.cancelled || 0;
+      b.waiting += (r.byStatus.waiting || 0) + (r.byStatus.serving || 0);
+      b.days += 1;
+      for (var name in r.dishes) {
+        if (!r.dishes.hasOwnProperty(name)) continue;
+        if (!b.dishes[name]) b.dishes[name] = { qty: 0, revenue: 0 };
+        b.dishes[name].qty += r.dishes[name].qty;
+        b.dishes[name].revenue += r.dishes[name].revenue;
+      }
+    });
+    var list = Object.keys(map).sort().map(function (k) { return map[k]; });
+    var keep = RANGE_META[range].buckets;
+    return list.slice(Math.max(0, list.length - keep));
+  }
+
+  function svgEl(name, attrs) {
+    var e = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (var k in attrs) if (attrs.hasOwnProperty(k)) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  function emptyChart(box, msg) {
+    box.textContent = '';
+    var d = document.createElement('div');
+    d.className = 'empty-chart';
+    d.textContent = msg;
+    box.appendChild(d);
+  }
+
+  function drawMainChart(buckets) {
+    var box = $('mainChart');
+    box.textContent = '';
+    if (!buckets.length) {
+      emptyChart(box, 'No tokens recorded for this period yet. Take a token, or press Close Day to file today.');
+      return;
+    }
+    var W = 360, H = 210, L = 6, R = 6, T = 26, B = 34;
+    var iw = W - L - R, ih = H - T - B;
+    var maxTok = Math.max.apply(null, buckets.map(function (b) { return b.tokens; })) || 1;
+    var maxRev = Math.max.apply(null, buckets.map(function (b) { return b.revenue; })) || 1;
+    var n = buckets.length;
+    var slot = iw / n;
+    var barW = Math.max(6, Math.min(26, slot * 0.6));
+
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+
+    [0, 0.5, 1].forEach(function (f) {
+      var y = T + ih - ih * f;
+      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#ecdfcd', 'stroke-width': 1 }));
+    });
+
+    var linePts = [];
+    buckets.forEach(function (b, i) {
+      var cx = L + slot * i + slot / 2;
+      var h = (b.tokens / maxTok) * ih;
+      var y = T + ih - h;
+      svg.appendChild(svgEl('rect', {
+        x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.tokens ? 2 : 0),
+        rx: Math.min(5, barW / 3), fill: '#8c2f1e'
+      }));
+      if (b.tokens && n <= 14) {
+        var t = svgEl('text', {
+          x: cx, y: y - 5, 'text-anchor': 'middle', 'font-size': 9,
+          'font-weight': 700, fill: '#7d6555'
+        });
+        t.textContent = b.tokens;
+        svg.appendChild(t);
+      }
+      linePts.push([cx, T + ih - (b.revenue / maxRev) * ih * 0.92]);
+      // label from the right edge inwards, so the newest bucket always shows and nothing collides
+      var step = Math.max(1, Math.ceil(n / 7));
+      if ((n - 1 - i) % step === 0) {
+        var lb = svgEl('text', {
+          x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7d6555'
+        });
+        lb.textContent = bucketLabel(b.key, histRange);
+        svg.appendChild(lb);
+      }
+    });
+
+    var d = linePts.map(function (p, i) {
+      return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+    }).join(' ');
+    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#d97a12', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    linePts.forEach(function (p) {
+      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#d97a12' }));
+    });
+
+    box.appendChild(svg);
+  }
+
+  function drawDonut(t) {
+    var wrap = $('donutWrap');
+    wrap.textContent = '';
+    var parts = [
+      { k: 'Served', v: t.served, c: '#1f7a4d' },
+      { k: 'Waiting', v: t.waiting, c: '#d97a12' },
+      { k: 'Skipped', v: t.skipped, c: '#c9a227' },
+      { k: 'Cancelled', v: t.cancelled, c: '#b3261e' }
+    ].filter(function (p) { return p.v > 0; });
+    var total = parts.reduce(function (a, p) { return a + p.v; }, 0);
+    if (!total) {
+      emptyChart(wrap, 'No tokens in this period yet.');
+      return;
+    }
+
+    var R = 58, C = 2 * Math.PI * R;
+    var svg = svgEl('svg', { viewBox: '0 0 150 150' });
+    var off = 0;
+    parts.forEach(function (p) {
+      var frac = p.v / total;
+      svg.appendChild(svgEl('circle', {
+        cx: 75, cy: 75, r: R, fill: 'none', stroke: p.c, 'stroke-width': 22,
+        'stroke-dasharray': (frac * C).toFixed(2) + ' ' + C.toFixed(2),
+        'stroke-dashoffset': (-off).toFixed(2),
+        transform: 'rotate(-90 75 75)'
+      }));
+      off += frac * C;
+    });
+    var big = svgEl('text', { x: 75, y: 72, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: '#2b1a12' });
+    big.textContent = total;
+    var small = svgEl('text', { x: 75, y: 90, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7d6555', 'letter-spacing': '1' });
+    small.textContent = 'TOKENS';
+    svg.appendChild(big);
+    svg.appendChild(small);
+    wrap.appendChild(svg);
+
+    var legend = document.createElement('div');
+    legend.className = 'donut-legend';
+    parts.forEach(function (p) {
+      var row = document.createElement('div');
+      var i = document.createElement('i');
+      i.style.background = p.c;
+      var s = document.createElement('span');
+      s.textContent = p.k;
+      var b = document.createElement('b');
+      b.textContent = p.v + '  (' + Math.round((p.v / total) * 100) + '%)';
+      row.appendChild(i); row.appendChild(s); row.appendChild(b);
+      legend.appendChild(row);
+    });
+    wrap.appendChild(legend);
+  }
+
+  function drawTopDishes(buckets) {
+    var box = $('topDishes');
+    box.textContent = '';
+    var merged = {};
+    buckets.forEach(function (b) {
+      for (var name in b.dishes) {
+        if (!b.dishes.hasOwnProperty(name)) continue;
+        if (!merged[name]) merged[name] = { qty: 0, revenue: 0 };
+        merged[name].qty += b.dishes[name].qty;
+        merged[name].revenue += b.dishes[name].revenue;
+      }
+    });
+    var list = Object.keys(merged).map(function (k) {
+      return { name: k, qty: merged[k].qty, revenue: merged[k].revenue };
+    }).sort(function (a, b) { return b.qty - a.qty; }).slice(0, 6);
+
+    if (!list.length) {
+      emptyChart(box, 'No dishes served in this period yet.');
+      return;
+    }
+    var max = list[0].qty || 1;
+    list.forEach(function (d) {
+      var wrap = document.createElement('div');
+      wrap.className = 'top-dish';
+      var row = document.createElement('div');
+      row.className = 'row';
+      var nm = document.createElement('span');
+      nm.textContent = d.name;
+      var val = document.createElement('b');
+      val.textContent = d.qty + '  ·  ' + money(d.revenue);
+      row.appendChild(nm);
+      row.appendChild(val);
+      var bar = document.createElement('div');
+      bar.className = 'top-bar';
+      var fill = document.createElement('span');
+      fill.style.width = Math.max(6, Math.round((d.qty / max) * 100)) + '%';
+      bar.appendChild(fill);
+      wrap.appendChild(row);
+      wrap.appendChild(bar);
+      box.appendChild(wrap);
+    });
+  }
+
+  function drawDayTable() {
+    var box = $('dayTable');
+    box.textContent = '';
+    var rows = (histRows || []).slice(0, 12);
+    if (!rows.length) {
+      emptyChart(box, 'Nothing recorded yet.');
+      return;
+    }
+    var table = document.createElement('table');
+    table.className = 'hist-table';
+    var head = document.createElement('tr');
+    ['Date', 'Tokens', 'Served', 'Revenue'].forEach(function (h) {
+      var th = document.createElement('th');
+      th.textContent = h;
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      if (r.live) tr.className = 'live-row';
+      var c1 = document.createElement('td');
+      c1.textContent = shortDate(r.day) + (r.live ? ' (today)' : '');
+      var c2 = document.createElement('td');
+      c2.textContent = r.total;
+      var c3 = document.createElement('td');
+      c3.textContent = r.byStatus.served || 0;
+      var c4 = document.createElement('td');
+      c4.textContent = money(r.revenue);
+      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4);
+      table.appendChild(tr);
+    });
+    box.appendChild(table);
+  }
+
+  function renderHistory() {
+    var buckets = aggregate(histRange);
+    var totals = { tokens: 0, revenue: 0, served: 0, skipped: 0, cancelled: 0, waiting: 0 };
+    buckets.forEach(function (b) {
+      totals.tokens += b.tokens;
+      totals.revenue += b.revenue;
+      totals.served += b.served;
+      totals.skipped += b.skipped;
+      totals.cancelled += b.cancelled;
+      totals.waiting += b.waiting;
+    });
+
+    $('hTokens').textContent = totals.tokens;
+    $('hRevenue').textContent = money(totals.revenue);
+    $('hServed').textContent = totals.served;
+    $('hLost').textContent = totals.skipped + totals.cancelled;
+    $('histRangeNote').textContent = RANGE_META[histRange].label;
+
+    drawMainChart(buckets);
+    drawDonut(totals);
+    drawTopDishes(buckets);
+    drawDayTable();
+  }
+
+  function loadHistory() {
+    return api('/api/admin/history').then(function (res) {
+      if (res.body && res.body.ok) {
+        histRows = res.body.rows;
+        renderHistory();
+      }
+    }).catch(function () {});
+  }
+
+  $('rangeChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    histRange = chip.getAttribute('data-range');
+    Array.prototype.forEach.call($('rangeChips').children, function (c) { c.className = 'chip'; });
+    chip.className = 'chip on';
+    if (histRows) renderHistory();
+    else loadHistory();
   });
 
   /* ------------------------------------------------------------------ */

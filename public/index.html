@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#8c2f1e">
 <title>Aunty's Dhaba - Token</title>
-<link rel="stylesheet" href="/style.css?v=6">
+<link rel="stylesheet" href="/style.css?v=7">
 </head>
-<body>
+<body class="customer">
 <div class="wrap">
 
   <div class="topbar">
@@ -53,14 +53,17 @@
     <p class="hint hidden" id="menuEmpty">The menu is being updated. Please ask at the counter.</p>
   </section>
 
-  <section class="card hidden" id="getCard">
-    <button class="btn btn-primary" id="getTokenBtn" type="button">Get My Token</button>
-    <p class="hint" id="getHint">Pick your dishes, then tap the button.</p>
-    <div class="alert" id="alertBox"></div>
-  </section>
-
   <div class="footer" id="stamp">Aunty's Dhaba</div>
 </div>
-<script src="/app.js?v=6"></script>
+
+<!-- sticky action bar: always reachable without scrolling -->
+<div class="action-bar hidden" id="getCard">
+  <div class="action-inner">
+    <div class="alert" id="alertBox"></div>
+    <button class="btn btn-primary" id="getTokenBtn" type="button">Get My Token</button>
+    <p class="hint" id="getHint">Pick your dishes, then tap the button.</p>
+  </div>
+</div>
+<script src="/app.js?v=7"></script>
 </body>
 </html>

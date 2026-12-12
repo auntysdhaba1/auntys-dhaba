@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#8c2f1e">
 <meta name="robots" content="noindex, nofollow">
 <title>Aunty's Dhaba - Counter Admin</title>
-<link rel="stylesheet" href="/style.css?v=6">
+<link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
 
@@ -60,6 +60,7 @@
   <div class="tabs" id="tabs">
     <button class="tab on" data-tab="queue" type="button">Queue</button>
     <button class="tab" data-tab="menu" type="button">Menu</button>
+    <button class="tab" data-tab="history" type="button">History</button>
   </div>
 
   <!-- ================= queue tab ================= -->
@@ -129,6 +130,51 @@
     <p class="admin-note" id="menuNote">Customers see this menu on their phone and pick quantities. A token is issued only after they pick at least one dish.</p>
   </div>
 
+  <!-- ================= history tab ================= -->
+  <div id="historyPanel" class="hidden">
+    <div class="section-head">
+      <h2>History</h2>
+      <div class="chips" id="rangeChips">
+        <button class="chip on" data-range="day" type="button">Day</button>
+        <button class="chip" data-range="week" type="button">Week</button>
+        <button class="chip" data-range="month" type="button">Month</button>
+        <button class="chip" data-range="year" type="button">Year</button>
+      </div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><b id="hTokens">0</b><span>Tokens</span></div>
+      <div class="stat"><b id="hRevenue">&#8377;0</b><span>Revenue</span></div>
+      <div class="stat"><b id="hServed">0</b><span>Served</span></div>
+      <div class="stat"><b id="hLost">0</b><span>Lost</span></div>
+    </div>
+
+    <div class="card">
+      <div class="chart-head">
+        <div class="label">Tokens &amp; revenue</div>
+        <div class="legend"><span><i class="b"></i>Tokens</span><span><i class="l"></i>Revenue</span></div>
+      </div>
+      <div class="chart" id="mainChart"><div class="empty-chart">Loading...</div></div>
+    </div>
+
+    <div class="card">
+      <div class="chart-head"><div class="label">Status split</div></div>
+      <div class="donut-wrap" id="donutWrap"><div class="empty-chart">No tokens in this period yet.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="chart-head"><div class="label">Top dishes</div></div>
+      <div id="topDishes"><div class="empty-chart">No dishes served in this period yet.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="chart-head"><div class="label">Day by day</div><div class="legend" id="histRangeNote"></div></div>
+      <div id="dayTable"><div class="empty-chart">Nothing recorded yet.</div></div>
+    </div>
+
+    <p class="admin-note" id="histNote">History is kept when you press Close Day. Today is shown live at the top of the list.</p>
+  </div>
+
   <div class="footer" id="stamp">Aunty's Dhaba</div>
 </div>
 
@@ -161,6 +207,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=6"></script>
+<script src="/admin.js?v=7"></script>
 </body>
 </html>

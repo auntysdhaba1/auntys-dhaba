@@ -109,6 +109,10 @@
     paintTotal();
   }
 
+  function setBar(on) {
+    el.getCard.className = 'action-bar' + (on ? '' : ' hidden');
+  }
+
   function showAlert(msg) {
     if (!msg) { el.alertBox.className = 'alert'; el.alertBox.textContent = ''; return; }
     el.alertBox.className = 'alert show';
@@ -325,7 +329,7 @@
     if (!state.isOpen) {
       el.scanCard.className = 'card scan-card hidden';
       el.menuCard.className = 'card hidden';
-      el.getCard.className = 'card';
+      setBar(true);
       mode = 'none';
       el.getBtn.disabled = true;
       el.getBtn.removeAttribute('data-open');
@@ -338,7 +342,7 @@
     if (!state.scanOk && !mine) {
       el.scanCard.className = 'card scan-card';
       el.menuCard.className = 'card hidden';
-      el.getCard.className = 'card hidden';
+      setBar(false);
       return;
     }
     el.scanCard.className = 'card scan-card hidden';
@@ -349,7 +353,7 @@
       // nothing on the menu yet: no token can be taken
       el.menuCard.className = 'card';
       el.menuEmpty.className = 'hint';
-      el.getCard.className = 'card';
+      setBar(true);
       mode = 'none';
       el.getBtn.disabled = true;
       el.getBtn.removeAttribute('data-open');
@@ -365,7 +369,7 @@
     if (!mine) {
       mode = 'get';
       el.menuLabel.textContent = 'Menu';
-      el.getCard.className = 'card';
+      setBar(true);
       el.getBtn.setAttribute('data-open', '1');
       el.getBtn.disabled = pickedTotal() <= 0;
       paintTotal();
@@ -376,7 +380,7 @@
     if (editable) {
       mode = 'add';
       el.menuLabel.textContent = 'Add more dishes';
-      el.getCard.className = 'card';
+      setBar(true);
       el.getBtn.setAttribute('data-open', '1');
       el.getBtn.disabled = pickedTotal() <= 0;
       paintTotal();
@@ -387,7 +391,7 @@
     // token cancelled or skipped: order is closed
     mode = 'none';
     el.menuCard.className = 'card hidden';
-    el.getCard.className = 'card hidden';
+    setBar(false);
   }
 
   /* ---------- network ---------- */

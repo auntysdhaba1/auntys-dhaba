@@ -24,12 +24,12 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v1.3.0';
-const BUILD_TIME = '13 Dec 2026, 4:10 am IST';
+const APP_VERSION = 'v1.4.0';
+const BUILD_TIME = '13 Dec 2026, 5:20 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
-const MAX_HISTORY = 90;                // keep 90 closed days
+const MAX_HISTORY = 400;               // keep 400 closed days
 
 /* ------------------------------------------------------------------ */
 /* state                                                               */
@@ -217,6 +217,44 @@ function customerState(deviceId, code) {
     menu: menuForCustomers(),
     stamp: STAMP
   };
+}
+
+/* ---- history: one compact row per day ---- */
+
+function summariseTokens(tokens, day, extra) {
+  const byStatus = { waiting: 0, serving: 0, served: 0, skipped: 0, cancelled: 0 };
+  const dishes = {};
+  let revenue = 0;
+  for (const t of tokens || []) {
+    if (byStatus[t.status] === undefined) byStatus[t.status] = 0;
+    byStatus[t.status]++;
+    if (t.status === 'served') {
+      revenue += Number(t.total) || 0;
+      for (const it of t.items || []) {
+        if (!dishes[it.name]) dishes[it.name] = { qty: 0, revenue: 0 };
+        dishes[it.name].qty += it.qty;
+        dishes[it.name].revenue += it.qty * it.price;
+      }
+    }
+  }
+  return Object.assign({
+    day: day,
+    total: (tokens || []).length,
+    byStatus: byStatus,
+    revenue: Math.round(revenue * 100) / 100,
+    dishes: dishes
+  }, extra || {});
+}
+
+function historyRows() {
+  const rows = state.history.map(rec => summariseTokens(rec.tokens, rec.day, {
+    closedAt: rec.closedAt,
+    live: false
+  }));
+  if (state.tokens.length || state.isOpen) {
+    rows.unshift(summariseTokens(state.tokens, state.day, { live: true }));
+  }
+  return rows;
 }
 
 function adminState() {
@@ -478,6 +516,15 @@ async function handle(req, res) {
 
     if (p === '/api/admin/state' && method === 'GET') return sendJson(res, 200, adminState());
 
+    if (p === '/api/admin/history' && method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        today: businessDate(),
+        rows: historyRows(),
+        stamp: STAMP
+      });
+    }
+
     if (p === '/api/admin/logout' && method === 'POST') {
       sessions.delete(session);
       return sendJson(res, 200, { ok: true });
@@ -527,7 +574,14 @@ async function handle(req, res) {
           day: state.day,
           closedAt: new Date().toISOString(),
           counters: c,
-          lastNumber: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0
+          lastNumber: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0,
+          tokens: state.tokens.map(t => ({
+            number: t.number,
+            status: t.status,
+            total: t.total || 0,
+            items: t.items || [],
+            createdAt: t.createdAt
+          }))
         });
         state.history = state.history.slice(0, MAX_HISTORY);
         state.tokens = [];
