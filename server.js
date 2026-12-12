@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v1.2.0';
-const BUILD_TIME = '13 Dec 2026, 2:40 am IST';
+const APP_VERSION = 'v1.3.0';
+const BUILD_TIME = '13 Dec 2026, 4:10 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -65,6 +65,7 @@ function emptyState() {
     nextNumber: 1,
     currentTokenId: null,
     tokens: [],
+    menu: [],
     history: [],
     updatedAt: new Date().toISOString()
   };
@@ -80,6 +81,7 @@ function loadState() {
       state = Object.assign(emptyState(), parsed);
       if (!Array.isArray(state.history)) state.history = [];
       if (!state.entryCode) state.entryCode = newEntryCode();
+      if (!Array.isArray(state.menu)) state.menu = [];
     }
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('state load failed:', err.message);
@@ -136,6 +138,50 @@ function advance() {
   }
 }
 
+/* ---- menu & orders ---- */
+
+const MAX_DISHES = 120;
+const MAX_QTY = 30;
+
+function cleanName(v) {
+  const n = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return n.length >= 1 && n.length <= 60 ? n : null;
+}
+
+function cleanPrice(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 100000) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function menuForCustomers() {
+  return state.menu
+    .filter(d => d.available)
+    .map(d => ({ id: d.id, name: d.name, price: d.price }));
+}
+
+/** Turn [{id, qty}] from a customer into a priced snapshot, skipping unknown or sold-out dishes. */
+function buildItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const it of raw.slice(0, 80)) {
+    const id = String((it && it.id) || '');
+    const qty = Math.floor(Number(it && it.qty));
+    if (!id || seen.has(id)) continue;
+    if (!Number.isFinite(qty) || qty < 1 || qty > MAX_QTY) continue;
+    const dish = state.menu.find(d => d.id === id);
+    if (!dish || !dish.available) continue;
+    seen.add(id);
+    out.push({ id: dish.id, name: dish.name, price: dish.price, qty });
+  }
+  return out;
+}
+
+function orderTotal(items) {
+  return Math.round((items || []).reduce((sum, i) => sum + i.price * i.qty, 0) * 100) / 100;
+}
+
 function publicToken(t, deviceId) {
   if (!t) return null;
   const active = activeTokens();
@@ -145,7 +191,10 @@ function publicToken(t, deviceId) {
     status: t.status,
     ahead: idx > 0 ? idx : 0,
     position: idx >= 0 ? idx + 1 : null,
-    active: isActive(t)
+    active: isActive(t),
+    items: t.items || [],
+    total: t.total || 0,
+    orderUpdatedAt: t.orderUpdatedAt || null
   };
 }
 
@@ -165,6 +214,7 @@ function customerState(deviceId, code) {
     myToken: mine ? publicToken(mine, deviceId) : null,
     scanOk: !!(code && codeMatches(code)),
     canGetToken: !mine && state.isOpen,
+    menu: menuForCustomers(),
     stamp: STAMP
   };
 }
@@ -183,8 +233,10 @@ function adminState() {
     counters: counters(),
     tokens: state.tokens.slice().sort(byNumber).map(t => ({
       id: t.id, number: t.number, status: t.status,
-      createdAt: t.createdAt, updatedAt: t.updatedAt
+      createdAt: t.createdAt, updatedAt: t.updatedAt,
+      items: t.items || [], total: t.total || 0
     })),
+    menu: state.menu.slice(),
     history: state.history.slice(0, 30),
     stamp: STAMP
   };
@@ -342,14 +394,28 @@ async function handle(req, res) {
       return sendJson(res, 200, { ok: true, already: true, token: publicToken(existing), state: customerState(device, key) });
     }
 
+    // a token is an order: at least one dish is required
+    const items = buildItems(body.items);
+    if (!items.length) {
+      return sendJson(res, 400, {
+        ok: false, error: 'no_items',
+        message: state.menu.some(d => d.available)
+          ? 'Pick at least one dish from the menu to get a token.'
+          : 'The menu is empty right now. Please ask at the counter.'
+      });
+    }
+
     const now = new Date().toISOString();
     const token = {
       id: crypto.randomBytes(8).toString('hex'),
       number: state.nextNumber,
       status: 'waiting',
       deviceId: device,
+      items: items,
+      total: orderTotal(items),
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
+      orderUpdatedAt: now
     };
     state.nextNumber++;
     state.tokens.push(token);
@@ -357,6 +423,38 @@ async function handle(req, res) {
     if (!currentToken()) { token.status = 'serving'; state.currentTokenId = token.id; }
     saveState();
     return sendJson(res, 200, { ok: true, token: publicToken(token), state: customerState(device, key) });
+  }
+
+  // add more dishes to the token this phone already holds (same day)
+  if (p === '/api/order/add' && method === 'POST') {
+    let body;
+    try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad_request' }); }
+    const device = cleanDevice(body.device);
+    if (!device) return sendJson(res, 400, { ok: false, error: 'bad_device' });
+    if (!state.isOpen) return sendJson(res, 409, { ok: false, error: 'closed', message: 'The counter is closed for today.' });
+    if (!codeMatches(String(body.key || ''))) {
+      return sendJson(res, 403, { ok: false, error: 'scan_required', message: 'Please scan the QR code at the counter.' });
+    }
+
+    const token = state.tokens.find(t => t.deviceId === device);
+    if (!token) return sendJson(res, 404, { ok: false, error: 'no_token', message: 'You have not taken a token today.' });
+    if (token.status === 'cancelled' || token.status === 'skipped') {
+      return sendJson(res, 409, { ok: false, error: 'locked', message: 'This token is closed. Please ask at the counter.' });
+    }
+
+    const extra = buildItems(body.items);
+    if (!extra.length) return sendJson(res, 400, { ok: false, error: 'no_items', message: 'Pick at least one dish.' });
+
+    for (const it of extra) {
+      const line = (token.items || []).find(x => x.id === it.id);
+      if (line) line.qty = Math.min(MAX_QTY, line.qty + it.qty);
+      else token.items.push(it);
+    }
+    token.total = orderTotal(token.items);
+    token.orderUpdatedAt = new Date().toISOString();
+    token.updatedAt = token.orderUpdatedAt;
+    saveState();
+    return sendJson(res, 200, { ok: true, token: publicToken(token), state: customerState(device, String(body.key)) });
   }
 
   /* ---- admin ---- */
@@ -453,6 +551,51 @@ async function handle(req, res) {
 
       if (p === '/api/admin/new-code') {
         state.entryCode = newEntryCode();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      /* ---- menu management ---- */
+
+      if (p === '/api/admin/menu/add') {
+        const name = cleanName(body.name);
+        const price = cleanPrice(body.price);
+        if (!name) return sendJson(res, 400, { ok: false, error: 'bad_name', message: 'Enter a dish name.' });
+        if (price === null) return sendJson(res, 400, { ok: false, error: 'bad_price', message: 'Enter a price of 0 or more.' });
+        if (state.menu.length >= MAX_DISHES) return sendJson(res, 400, { ok: false, error: 'menu_full', message: 'Too many dishes on the menu.' });
+        state.menu.push({
+          id: crypto.randomBytes(5).toString('hex'),
+          name: name,
+          price: price,
+          available: true,
+          createdAt: new Date().toISOString()
+        });
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/menu/update') {
+        const dish = state.menu.find(d => d.id === String(body.id || ''));
+        if (!dish) return sendJson(res, 404, { ok: false, error: 'not_found' });
+        if (body.name !== undefined) {
+          const name = cleanName(body.name);
+          if (!name) return sendJson(res, 400, { ok: false, error: 'bad_name', message: 'Enter a dish name.' });
+          dish.name = name;
+        }
+        if (body.price !== undefined) {
+          const price = cleanPrice(body.price);
+          if (price === null) return sendJson(res, 400, { ok: false, error: 'bad_price', message: 'Enter a price of 0 or more.' });
+          dish.price = price;
+        }
+        if (body.available !== undefined) dish.available = !!body.available;
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/menu/delete') {
+        const idx = state.menu.findIndex(d => d.id === String(body.id || ''));
+        if (idx < 0) return sendJson(res, 404, { ok: false, error: 'not_found' });
+        state.menu.splice(idx, 1);
         saveState();
         return sendJson(res, 200, adminState());
       }

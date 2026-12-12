@@ -136,6 +136,11 @@
     } catch (e) { return String(d); }
   }
 
+  function money(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return '\u20b9' + (v % 1 === 0 ? String(v) : v.toFixed(2));
+  }
+
   function statusPill(status) {
     var map = {
       waiting: ['pill', 'Waiting'],
@@ -197,6 +202,17 @@
     time.className = 'token-time';
     time.textContent = 'in at ' + fmtTime(t.createdAt);
     meta.appendChild(time);
+
+    if (t.items && t.items.length) {
+      var order = document.createElement('div');
+      order.className = 'token-order';
+      order.textContent = t.items.map(function (i) { return i.qty + ' \u00d7 ' + i.name; }).join(', ');
+      var amt = document.createElement('span');
+      amt.className = 'token-amount';
+      amt.textContent = money(t.total);
+      order.appendChild(amt);
+      meta.appendChild(order);
+    }
     row.appendChild(meta);
 
     var actions = document.createElement('div');
@@ -235,7 +251,7 @@
       $('nowNumber').className = 'now-number';
       $('nowSub').textContent = state.counters.waiting
         ? state.counters.waiting + ' waiting in the queue'
-        : 'Queue is empty';
+        : 'No one else waiting';
     } else {
       $('nowNumber').textContent = state.isOpen ? '--' : 'Closed';
       $('nowNumber').className = 'now-number empty';
@@ -289,6 +305,8 @@
         '), so the QR will only work on your own Wi-Fi. Host the app on the internet and set PUBLIC_URL ' +
         'to the live address - then the printed QR works on customers\' mobile data.';
     }
+
+    renderMenu(state);
 
     $('adminNote').textContent = state.history.length
       ? 'Last closed day: ' + fmtDay(state.history[0].day) + ' \u00b7 ' + state.history[0].counters.total + ' tokens issued.'
@@ -388,6 +406,165 @@
   });
 
   $('logoutBtn').addEventListener('click', function () { lock(''); });
+
+  /* ------------------------------------------------------------------ */
+  /* menu tab                                                            */
+  /* ------------------------------------------------------------------ */
+
+  var editingDish = null;
+
+  function menuAlert(msg, ok) {
+    var box = $('menuAlert');
+    if (!msg) { box.className = 'alert'; box.textContent = ''; return; }
+    box.className = 'alert show';
+    box.style.color = ok ? '#1f7a4d' : '';
+    box.style.background = ok ? '#e8f5ec' : '';
+    box.style.borderColor = ok ? '#cfe9d8' : '';
+    box.textContent = msg;
+    setTimeout(function () { if (box.textContent === msg) menuAlert(''); }, 4000);
+  }
+
+  function dishRow(dish) {
+    var row = document.createElement('div');
+    row.className = 'dish-row' + (dish.available ? '' : ' off');
+
+    if (editingDish === dish.id) {
+      var edit = document.createElement('div');
+      edit.className = 'dish-edit';
+      var nameIn = document.createElement('input');
+      nameIn.type = 'text';
+      nameIn.value = dish.name;
+      nameIn.maxLength = 60;
+      var priceIn = document.createElement('input');
+      priceIn.type = 'number';
+      priceIn.inputMode = 'decimal';
+      priceIn.min = '0';
+      priceIn.step = '1';
+      priceIn.value = String(dish.price);
+      var save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'btn btn-sm btn-serve';
+      save.textContent = 'Save';
+      save.addEventListener('click', function () {
+        api('/api/admin/menu/update', 'POST', {
+          id: dish.id,
+          name: nameIn.value,
+          price: priceIn.value
+        }).then(function (res) {
+          if (res.body && res.body.ok) {
+            editingDish = null;
+            render(res.body);
+            menuAlert('Saved.', true);
+          } else {
+            menuAlert((res.body && res.body.message) || 'Could not save that dish.');
+          }
+        });
+      });
+      var cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn btn-sm';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', function () {
+        editingDish = null;
+        if (lastState) render(lastState);
+      });
+      edit.appendChild(nameIn);
+      edit.appendChild(priceIn);
+      edit.appendChild(save);
+      edit.appendChild(cancel);
+      row.appendChild(edit);
+      return row;
+    }
+
+    var info = document.createElement('div');
+    info.className = 'dish-info';
+    var nm = document.createElement('div');
+    nm.className = 'dish-name';
+    nm.textContent = dish.name;
+    var pr = document.createElement('div');
+    pr.className = 'dish-price';
+    pr.textContent = money(dish.price) + (dish.available ? '' : ' \u00b7 sold out');
+    info.appendChild(nm);
+    info.appendChild(pr);
+
+    var actions = document.createElement('div');
+    actions.className = 'dish-actions';
+
+    actions.appendChild(actionBtn(dish.available ? 'Sold out' : 'Available', 'btn-skip', function () {
+      api('/api/admin/menu/update', 'POST', { id: dish.id, available: !dish.available }).then(function (res) {
+        if (res.body && res.body.ok) render(res.body);
+      });
+    }));
+    actions.appendChild(actionBtn('Edit', '', function () {
+      editingDish = dish.id;
+      if (lastState) render(lastState);
+    }));
+    actions.appendChild(actionBtn('Delete', 'btn-cancel', function () {
+      askConfirm('Remove ' + dish.name + '?', 'It disappears from the customer menu. Tokens already taken keep their order.', 'Remove', function () {
+        api('/api/admin/menu/delete', 'POST', { id: dish.id }).then(function (res) {
+          if (res.body && res.body.ok) render(res.body);
+        });
+      });
+    }));
+
+    row.appendChild(info);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function renderMenu(state) {
+    var list = $('dishList');
+    var menu = state.menu || [];
+    $('dishCount').textContent = menu.length + (menu.length === 1 ? ' dish' : ' dishes');
+
+    if (editingDish && !menu.some(function (d) { return d.id === editingDish; })) editingDish = null;
+
+    list.textContent = '';
+    if (!menu.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-row';
+      empty.textContent = 'No dishes yet. Add your first dish above - customers cannot take a token until the menu has at least one dish.';
+      list.appendChild(empty);
+      return;
+    }
+    menu.forEach(function (d) { list.appendChild(dishRow(d)); });
+  }
+
+  $('addDishBtn').addEventListener('click', function () {
+    var name = $('dishName').value.trim();
+    var price = $('dishPrice').value.trim();
+    if (!name) { menuAlert('Enter the dish name.'); $('dishName').focus(); return; }
+    if (price === '') { menuAlert('Enter the price.'); $('dishPrice').focus(); return; }
+    api('/api/admin/menu/add', 'POST', { name: name, price: price }).then(function (res) {
+      if (res.body && res.body.ok) {
+        $('dishName').value = '';
+        $('dishPrice').value = '';
+        render(res.body);
+        menuAlert('Added ' + name + ' to the menu.', true);
+        $('dishName').focus();
+      } else {
+        menuAlert((res.body && res.body.message) || 'Could not add that dish.');
+      }
+    }).catch(function () { menuAlert('No internet. Try again.'); });
+  });
+
+  $('dishPrice').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('addDishBtn').click();
+  });
+  $('dishName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('dishPrice').focus();
+  });
+
+  $('tabs').addEventListener('click', function (e) {
+    var tab = e.target.closest('.tab');
+    if (!tab) return;
+    var which = tab.getAttribute('data-tab');
+    Array.prototype.forEach.call($('tabs').children, function (c) { c.className = 'tab'; });
+    tab.className = 'tab on';
+    $('queuePanel').className = which === 'queue' ? '' : 'hidden';
+    $('menuPanel').className = which === 'menu' ? '' : 'hidden';
+    if (lastState) render(lastState);
+  });
 
   /* ------------------------------------------------------------------ */
   /* QR                                                                  */

@@ -4,6 +4,8 @@ A tiny, zero-dependency web app for a QR token queue.
 
 - **Customer** scans the QR stuck on the counter, taps **Get My Token**, and sees their token number plus a live "Now Serving" number. One token per phone.
 - **You (admin)** open `/admin`, unlock with the PIN, and get the whole token list with **Serve**, **Skip** and **Cancel** on every row. The queue moves on by itself after each action.
+- **Menu tab (admin)** - type a dish name and price to add it, edit it, mark it sold out, or delete it. The menu is saved and survives Close Day.
+- **Customers pick dishes** - the customer page shows the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
 - **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1. A green **Open Shop** button sits in the big card at the top of the admin page whenever the counter is closed, so you can never be stuck looking for it.
 
 No build step, no database, no npm packages. One Node.js file serves everything.
@@ -83,7 +85,7 @@ Anyone with the PIN can control the queue, so keep it to staff. Eight wrong trie
 
 | Action | What happens |
 | --- | --- |
-| **Get My Token** | Only works from the QR. The QR carries today's code; the page refuses to issue a token without it. One token per phone per day - the same phone can never take a second token the same day, even after it has been served, skipped or cancelled. Once the token is taken the button stays on screen but greys out and reads "Token #4 taken for today". |
+| **Get My Token** | Only works from the QR, and only with at least one dish picked. The QR carries today's code; the page refuses to issue a token without it. One token per phone per day - the same phone can never take a second token the same day, even after it has been served, skipped or cancelled. Once the token is taken the button stays on screen but greys out and reads "Token #4 taken for today". |
 | **Serve** (on a waiting token) | That token becomes "Now Serving". The token that was being served is marked Served. |
 | **Done & Next** (top button) | Marks the current token Served and calls the next waiting one. |
 | **Serve / Done** (on the serving token) | Same as above: current one closes, next one is called. |
@@ -127,7 +129,27 @@ How the gate works:
 
 If a printed sheet ever needs to be retired, open **Show QR** and press **Issue a new code** - the code changes and every sheet printed before that moment stops working. You then print a fresh one.
 
-## 7. Files
+## 7. Menu and orders
+
+**Admin side (Menu tab).** Type the dish name and price, press **Add dish to menu**. Every dish row has:
+
+- **Sold out / Available** - one tap. A sold-out dish disappears from the customer menu at once, but stays in your list so you can switch it back on.
+- **Edit** - change the name or price in place.
+- **Delete** - removes it from the menu (with a confirm).
+
+Prices can have paise (e.g. `25.50`). There is no limit worth worrying about - up to 120 dishes.
+
+**Customer side.** The menu appears on their phone under the "Now Serving" card: each dish with its price and a `- 0 +` stepper. The button carries the running total, e.g. **Get My Token · ₹171**, and stays disabled until at least one dish is picked. After the token is issued:
+
+- The token card lists the order (`2 × Masala Dosa  ₹120`), with a **Total** line.
+- The menu relabels to **Add more dishes** and the button becomes **Add to my order · ₹X** - anything picked there is added to the same token, so the kitchen sees one order per token.
+- Adding is allowed while the token is waiting, serving, or already served; once a token is **cancelled or skipped** it is locked and the customer is told to ask at the counter.
+
+**Prices are frozen at order time.** If you edit a dish later, tokens already issued keep the name and price they were ordered at, so the bill can't change under a customer.
+
+**Your queue view** shows each token's dishes and amount under the token number, so the counter can see what to serve.
+
+## 8. Files
 
 ```
 token-queue/
@@ -148,16 +170,21 @@ API, if you ever want to hook up a display screen:
 
 ```
 GET  /api/state?device=<id>     public queue state
-POST /api/token                 {device}            -> issue/return token
+POST /api/token                 {device, key, items} -> issue/return token (items required)
+POST /api/order/add             {device, key, items} -> add dishes to your token
 POST /api/admin/login           {pin}               -> session token
 GET  /api/admin/state           header x-admin-token
 POST /api/admin/serve|skip|cancel   {id}
+POST /api/admin/menu/add        {name, price}
+POST /api/admin/menu/update     {id, name?, price?, available?}
+POST /api/admin/menu/delete     {id}
+POST /api/admin/new-code
 POST /api/admin/next | close-day | start-day
 ```
 
 ---
 
-## 8. Known limits
+## 9. Known limits
 
 - **One token per phone per day** is enforced by a device id kept in the phone's browser storage, plus a server-side check that a device can only ever hold one token per business day. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
 - **The scan gate proves the customer opened the QR link, not that they are standing in the shop.** A customer can forward the scanned link to a friend, just as they could photograph the QR. What it does stop is anyone taking a token by simply knowing your website address. The friend's phone is still limited to one token of its own.

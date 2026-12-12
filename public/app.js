@@ -11,15 +11,21 @@
     liveDot: document.getElementById('liveDot'),
     liveText: document.getElementById('liveText'),
     scanCard: document.getElementById('scanCard'),
-    getCard: document.getElementById('getCard'),
-    getBtn: document.getElementById('getTokenBtn'),
-    getHint: document.getElementById('getHint'),
-    alertBox: document.getElementById('alertBox'),
     myCard: document.getElementById('myCard'),
     myLabel: document.getElementById('myLabel'),
     myNumber: document.getElementById('myNumber'),
     myPill: document.getElementById('myPill'),
     myAhead: document.getElementById('myAhead'),
+    myOrder: document.getElementById('myOrder'),
+    menuCard: document.getElementById('menuCard'),
+    menuLabel: document.getElementById('menuLabel'),
+    menuTotal: document.getElementById('menuTotal'),
+    menuList: document.getElementById('menuList'),
+    menuEmpty: document.getElementById('menuEmpty'),
+    getCard: document.getElementById('getCard'),
+    getBtn: document.getElementById('getTokenBtn'),
+    getHint: document.getElementById('getHint'),
+    alertBox: document.getElementById('alertBox'),
     stamp: document.getElementById('stamp')
   };
 
@@ -65,7 +71,43 @@
   var timer = null;
   var delay = POLL_MS;
 
-  /* ---------- ui ---------- */
+  var menu = [];            // dishes from the server
+  var menuSignature = '';   // rebuild the list only when the menu really changed
+  var picked = {};          // dishId -> qty
+
+  /* ---------- small helpers ---------- */
+
+  function money(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return '\u20b9' + (v % 1 === 0 ? String(v) : v.toFixed(2));
+  }
+
+  function pickedTotal() {
+    var sum = 0;
+    for (var i = 0; i < menu.length; i++) {
+      var q = picked[menu[i].id] || 0;
+      if (q) sum += menu[i].price * q;
+    }
+    return Math.round(sum * 100) / 100;
+  }
+
+  function pickedItems() {
+    var out = [];
+    for (var i = 0; i < menu.length; i++) {
+      var q = picked[menu[i].id] || 0;
+      if (q > 0) out.push({ id: menu[i].id, qty: q });
+    }
+    return out;
+  }
+
+  function clearPicked() {
+    picked = {};
+    var nums = el.menuList.querySelectorAll('.qty-num');
+    for (var i = 0; i < nums.length; i++) nums[i].textContent = '0';
+    var rows = el.menuList.querySelectorAll('.menu-row');
+    for (var j = 0; j < rows.length; j++) rows[j].className = 'menu-row';
+    paintTotal();
+  }
 
   function showAlert(msg) {
     if (!msg) { el.alertBox.className = 'alert'; el.alertBox.textContent = ''; return; }
@@ -95,12 +137,124 @@
     return 'pill';
   }
 
-  function showOnly(which) {
-    var mine = which === 'mine';
-    el.scanCard.className = 'card scan-card' + (which === 'scan' ? '' : ' hidden');
-    el.myCard.className = 'card my-card' + (mine ? '' : ' hidden');
-    // the button stays on screen once today's token is taken - it just greys out
-    el.getCard.className = 'card' + (which === 'get' || mine ? '' : ' hidden');
+  /* ---------- menu list ---------- */
+
+  function buildMenu(list) {
+    el.menuList.textContent = '';
+    if (!list.length) {
+      el.menuEmpty.className = 'hint';
+      return;
+    }
+    el.menuEmpty.className = 'hint hidden';
+
+    list.forEach(function (dish) {
+      var row = document.createElement('div');
+      row.className = 'menu-row';
+      row.setAttribute('data-id', dish.id);
+
+      var info = document.createElement('div');
+      info.className = 'menu-info';
+      var name = document.createElement('div');
+      name.className = 'menu-name';
+      name.textContent = dish.name;
+      var price = document.createElement('div');
+      price.className = 'menu-price';
+      price.textContent = money(dish.price);
+      info.appendChild(name);
+      info.appendChild(price);
+
+      var qty = document.createElement('div');
+      qty.className = 'qty';
+      var dec = document.createElement('button');
+      dec.type = 'button';
+      dec.className = 'qty-btn';
+      dec.setAttribute('data-act', 'dec');
+      dec.textContent = '\u2212';
+      var num = document.createElement('span');
+      num.className = 'qty-num';
+      num.textContent = String(picked[dish.id] || 0);
+      var inc = document.createElement('button');
+      inc.type = 'button';
+      inc.className = 'qty-btn';
+      inc.setAttribute('data-act', 'inc');
+      inc.textContent = '+';
+      qty.appendChild(dec);
+      qty.appendChild(num);
+      qty.appendChild(inc);
+
+      row.appendChild(info);
+      row.appendChild(qty);
+      el.menuList.appendChild(row);
+    });
+  }
+
+  el.menuList.addEventListener('click', function (e) {
+    var btn = e.target.closest('.qty-btn');
+    if (!btn) return;
+    var row = btn.closest('.menu-row');
+    if (!row) return;
+    var id = row.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    var q = picked[id] || 0;
+    q = act === 'inc' ? Math.min(30, q + 1) : Math.max(0, q - 1);
+    if (q === 0) delete picked[id]; else picked[id] = q;
+    row.querySelector('.qty-num').textContent = String(q);
+    row.className = 'menu-row' + (q > 0 ? ' on' : '');
+    if (navigator.vibrate) navigator.vibrate(8);
+    paintTotal();
+  });
+
+  /* ---------- button label ---------- */
+
+  var mode = 'none';   // none | get | add
+
+  function paintTotal() {
+    var total = pickedTotal();
+    var count = pickedItems().length;
+    el.menuTotal.textContent = 'Total ' + money(total);
+
+    if (mode === 'none') return;
+    var base = mode === 'add' ? 'Add to my order' : 'Get My Token';
+    el.getBtn.textContent = total > 0 ? base + ' \u00b7 ' + money(total) : base;
+    el.getBtn.disabled = total <= 0 || !el.getBtn.getAttribute('data-open');
+    if (mode === 'get') {
+      el.getHint.textContent = total > 0
+        ? 'One token per phone per day. Pick your dishes, then tap the button.'
+        : 'Pick at least one dish to get a token.';
+    } else {
+      el.getHint.textContent = total > 0
+        ? 'These dishes will be added to your token. Pay at the counter.'
+        : 'Pick the extra dishes you want to add.';
+    }
+    if (count === 0 && mode === 'get') el.getBtn.disabled = true;
+  }
+
+  /* ---------- render ---------- */
+
+  function renderOrder(mine) {
+    el.myOrder.textContent = '';
+    var items = mine.items || [];
+    if (!items.length) return;
+    items.forEach(function (it) {
+      var line = document.createElement('div');
+      line.className = 'order-line';
+      var l = document.createElement('span');
+      l.textContent = it.qty + ' \u00d7 ' + it.name;
+      var r = document.createElement('span');
+      r.textContent = money(it.price * it.qty);
+      line.appendChild(l);
+      line.appendChild(r);
+      el.myOrder.appendChild(line);
+    });
+    var total = document.createElement('div');
+    total.className = 'order-total';
+    var a = document.createElement('span');
+    a.textContent = 'Total';
+    var b = document.createElement('span');
+    b.textContent = money(mine.total || 0);
+    total.appendChild(a);
+    total.appendChild(b);
+    el.myOrder.appendChild(total);
   }
 
   function render(state) {
@@ -130,20 +284,24 @@
       forgetCode();
     }
 
-    var mine = state.myToken;
+    menu = state.menu || [];
+    var sig = JSON.stringify(menu);
+    if (sig !== menuSignature) {
+      menuSignature = sig;
+      buildMenu(menu);
+    }
 
+    var mine = state.myToken;
+    var editable = !!mine && mine.status !== 'cancelled' && mine.status !== 'skipped';
+
+    /* ---- my token card ---- */
     if (mine) {
-      showOnly('mine');
+      el.myCard.className = 'card my-card';
       el.myLabel.textContent = 'Your Token';
       el.myNumber.textContent = '#' + mine.number;
       el.myPill.className = statusClass(mine.status);
       el.myPill.textContent = statusText(mine.status);
 
-      // one token per day: the button stays visible but greyed out
-      el.getBtn.disabled = true;
-      el.getBtn.textContent = 'Token #' + mine.number + ' taken for today';
-      el.getHint.textContent = 'You already have your token for today. One token per phone per day.';
-      showAlert('');
       if (mine.status === 'serving') {
         el.myAhead.innerHTML = '<strong>It is your turn.</strong> Please come to the counter now.';
       } else if (mine.status === 'waiting') {
@@ -158,29 +316,78 @@
       } else {
         el.myAhead.innerHTML = 'This token was cancelled.<br>Please ask at the counter.';
       }
-      return;
+      renderOrder(mine);
+    } else {
+      el.myCard.className = 'card my-card hidden';
     }
 
-    // counter shut: say so plainly instead of asking them to scan
+    /* ---- scan gate / closed ---- */
     if (!state.isOpen) {
-      showOnly('get');
+      el.scanCard.className = 'card scan-card hidden';
+      el.menuCard.className = 'card hidden';
+      el.getCard.className = 'card';
+      mode = 'none';
       el.getBtn.disabled = true;
+      el.getBtn.removeAttribute('data-open');
       el.getBtn.textContent = 'Counter Closed';
       el.getHint.textContent = 'The counter is closed for today.';
       showAlert('');
       return;
     }
 
-    if (!state.scanOk) {
-      showOnly('scan');
+    if (!state.scanOk && !mine) {
+      el.scanCard.className = 'card scan-card';
+      el.menuCard.className = 'card hidden';
+      el.getCard.className = 'card hidden';
+      return;
+    }
+    el.scanCard.className = 'card scan-card hidden';
+
+    /* ---- menu + action button ---- */
+    var showMenu = editable || (!mine && menu.length > 0);
+    if (!menu.length) {
+      // nothing on the menu yet: no token can be taken
+      el.menuCard.className = 'card';
+      el.menuEmpty.className = 'hint';
+      el.getCard.className = 'card';
+      mode = 'none';
+      el.getBtn.disabled = true;
+      el.getBtn.removeAttribute('data-open');
+      el.getBtn.textContent = 'Menu not ready';
+      el.getHint.textContent = 'The counter has not put dishes on the menu yet.';
+      showAlert('');
       return;
     }
 
-    showOnly('get');
-    el.getBtn.disabled = false;
-    el.getBtn.textContent = 'Get My Token';
-    el.getHint.textContent = 'One token per phone per day. Keep this screen open to see when it is your turn.';
-    showAlert('');
+    el.menuCard.className = showMenu ? 'card' : 'card hidden';
+    el.menuEmpty.className = 'hint hidden';
+
+    if (!mine) {
+      mode = 'get';
+      el.menuLabel.textContent = 'Menu';
+      el.getCard.className = 'card';
+      el.getBtn.setAttribute('data-open', '1');
+      el.getBtn.disabled = pickedTotal() <= 0;
+      paintTotal();
+      showAlert('');
+      return;
+    }
+
+    if (editable) {
+      mode = 'add';
+      el.menuLabel.textContent = 'Add more dishes';
+      el.getCard.className = 'card';
+      el.getBtn.setAttribute('data-open', '1');
+      el.getBtn.disabled = pickedTotal() <= 0;
+      paintTotal();
+      showAlert('');
+      return;
+    }
+
+    // token cancelled or skipped: order is closed
+    mode = 'none';
+    el.menuCard.className = 'card hidden';
+    el.getCard.className = 'card hidden';
   }
 
   /* ---------- network ---------- */
@@ -196,47 +403,52 @@
         return data;
       })
       .catch(function () {
-        // mobile data drops: back off instead of hammering the network
         delay = Math.min(Math.round(delay * 2), 30000);
         setLive(false, 'Offline');
         el.nowSub.textContent = 'Reconnecting...';
       });
   }
 
-  function getToken() {
+  function submit() {
     if (busy) return;
+    var items = pickedItems();
+    if (!items.length) return;
+
     busy = true;
     el.getBtn.disabled = true;
-    el.getBtn.textContent = 'Getting your token...';
+    var label = el.getBtn.textContent;
+    el.getBtn.textContent = 'Please wait...';
     showAlert('');
 
-    fetch('/api/token', {
+    var path = mode === 'add' ? '/api/order/add' : '/api/token';
+    fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device: DEVICE, key: CODE })
+      body: JSON.stringify({ device: DEVICE, key: CODE, items: items })
     })
       .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
       .then(function (res) {
         busy = false;
-        el.getBtn.textContent = 'Get My Token';
+        el.getBtn.textContent = label;
         if (!res.body.ok) {
           if (res.body.error === 'scan_required') {
             CODE = '';
             forgetCode();
-            showOnly('scan');
+            fetchState();
             return;
           }
-          showAlert(res.body.message || 'Could not get a token. Please try again.');
+          showAlert(res.body.message || 'Could not do that. Please try again.');
           el.getBtn.disabled = false;
           return;
         }
-        if (navigator.vibrate) navigator.vibrate(30);
+        if (navigator.vibrate) navigator.vibrate(40);
+        clearPicked();
         render(res.body.state);
       })
       .catch(function () {
         busy = false;
         el.getBtn.disabled = false;
-        el.getBtn.textContent = 'Get My Token';
+        el.getBtn.textContent = label;
         showAlert('No internet. Please try again.');
       });
   }
@@ -248,9 +460,7 @@
     });
   }
 
-  function startPolling() { loop(); }
-
-  el.getBtn.addEventListener('click', getToken);
+  el.getBtn.addEventListener('click', submit);
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
@@ -262,5 +472,5 @@
     }
   });
 
-  startPolling();
+  loop();
 })();
