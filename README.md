@@ -1,5 +1,7 @@
 # Aunty's Dhaba - Token Queue
 
+**Design (v2.0.0).** The admin page is a light dashboard: a header card with the shop name, a live clock, a **Shop: Open / Paused** pill that opens the shop controls (Resume QR, Rotate QR, Close shop, Open shop) and an **Admin Menu** with Live queue / Menu / Print QR / History / Close day / Sign out. Below it: the now-serving card with Call next and Done & next, filter chips with live counts (All / Waiting / Serving / Served / Cancelled), the live queue list, Print QR and Close day buttons, and two summary cards (In the queue, Today's takings). The customer page uses the same navy-on-white language.
+
 A tiny, zero-dependency web app for a QR token queue.
 
 - **Customer** scans the QR stuck on the counter, taps **Get My Token**, and sees their token number plus a live "Now Serving" number. One token per phone.
@@ -7,7 +9,7 @@ A tiny, zero-dependency web app for a QR token queue.
 - **Get My Token is a sticky bar** - it is pinned to the bottom of the customer's screen, so they never scroll to find it.
 - **History tab (admin)** - tokens and revenue by day, week, month and year, drawn as charts: bars for tokens, a line for revenue, a status donut, top dishes and a day-by-day table.
 - **Menu tab (admin)** - type a dish name and price to add it, edit it, mark it sold out, or delete it. The menu is saved and survives Close Day.
-- **Customers pick dishes** - the customer page shows the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
+- **Customers pick dishes** - the customer page shows a Scan / Choose / Collect strip while waiting for the scan, then the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
 - **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1. A green **Open Shop** button sits in the big card at the top of the admin page whenever the counter is closed, so you can never be stuck looking for it.
 
 No build step, no database, no npm packages. One Node.js file serves everything.
@@ -145,7 +147,7 @@ Prices can have paise (e.g. `25.50`). There is no limit worth worrying about - u
 
 - The token card lists the order (`2 × Masala Dosa  ₹120`), with a **Total** line.
 - The menu relabels to **Add more dishes** and the button becomes **Add to my order · ₹X** - anything picked there is added to the same token, so the kitchen sees one order per token.
-- Adding is allowed while the token is waiting, serving, or already served; once a token is **cancelled or skipped** it is locked and the customer is told to ask at the counter.
+- Adding is allowed **only while the token is waiting or being served**. The moment you press **Done** (or the token is skipped or cancelled) the order is locked: the menu disappears from the customer's phone, the button goes with it, and the server refuses any further add with `409 locked`. The token card then reads "This order is closed - nothing more can be added".
 
 **Prices are frozen at order time.** If you edit a dish later, tokens already issued keep the name and price they were ordered at, so the bill can't change under a customer.
 

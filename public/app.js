@@ -296,7 +296,7 @@
     }
 
     var mine = state.myToken;
-    var editable = !!mine && mine.status !== 'cancelled' && mine.status !== 'skipped';
+    var editable = !!mine && (mine.status === 'waiting' || mine.status === 'serving');
 
     /* ---- my token card ---- */
     if (mine) {
@@ -314,7 +314,7 @@
             (mine.ahead === 1 ? 'person is' : 'people are') + ' ahead of you.<br>Stay close - we call one at a time.'
           : 'You are next in line.';
       } else if (mine.status === 'served') {
-        el.myAhead.innerHTML = 'Hope you enjoyed your meal.<br>One token per phone per day - see you tomorrow.';
+        el.myAhead.innerHTML = 'Hope you enjoyed your meal.<br>This order is closed - nothing more can be added.<br>One token per phone per day.';
       } else if (mine.status === 'skipped') {
         el.myAhead.innerHTML = 'You were marked as not present.<br>Please ask at the counter.';
       } else {

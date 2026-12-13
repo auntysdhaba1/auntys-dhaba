@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v1.4.0';
-const BUILD_TIME = '13 Dec 2026, 5:20 am IST';
+const APP_VERSION = 'v2.0.0';
+const BUILD_TIME = '13 Dec 2026, 4:10 pm IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -476,8 +476,12 @@ async function handle(req, res) {
 
     const token = state.tokens.find(t => t.deviceId === device);
     if (!token) return sendJson(res, 404, { ok: false, error: 'no_token', message: 'You have not taken a token today.' });
-    if (token.status === 'cancelled' || token.status === 'skipped') {
-      return sendJson(res, 409, { ok: false, error: 'locked', message: 'This token is closed. Please ask at the counter.' });
+    // the order is frozen the moment the token leaves the queue
+    if (token.status !== 'waiting' && token.status !== 'serving') {
+      return sendJson(res, 409, {
+        ok: false, error: 'locked',
+        message: 'This token is already ' + token.status + ' - the order cannot be changed. Please ask at the counter.'
+      });
     }
 
     const extra = buildItems(body.items);

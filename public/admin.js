@@ -55,7 +55,7 @@
     paintDots();
     try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     if (timer) { clearInterval(timer); timer = null; }
-    dashScreen.className = 'wrap admin-wrap hidden';
+    dashScreen.className = 'shell hidden';
     pinScreen.className = 'pin-screen';
     pinError.textContent = msg || '';
     $('pinError').style.color = '';
@@ -65,7 +65,7 @@
     session = sess;
     try { sessionStorage.setItem(SESSION_KEY, sess); } catch (e) {}
     pinScreen.className = 'pin-screen hidden';
-    dashScreen.className = 'wrap admin-wrap';
+    dashScreen.className = 'shell';
     pinError.textContent = '';
     refresh();
     if (timer) clearInterval(timer);
@@ -236,27 +236,73 @@
   }
 
   function visibleTokens(state) {
-    if (filter === 'queue') return state.tokens.filter(function (t) { return t.status === 'waiting' || t.status === 'serving'; });
-    if (filter === 'done') return state.tokens.filter(function (t) { return t.status === 'served' || t.status === 'skipped' || t.status === 'cancelled'; });
+    if (filter === 'waiting' || filter === 'serving' || filter === 'served') {
+      return state.tokens.filter(function (t) { return t.status === filter; });
+    }
+    if (filter === 'cancelled') {
+      return state.tokens.filter(function (t) { return t.status === 'cancelled' || t.status === 'skipped'; });
+    }
     return state.tokens;
   }
 
   function render(state) {
     lastState = state;
     $('stamp').textContent = "Aunty's Dhaba  \u00b7  " + state.stamp;
-    $('dayLabel').textContent = fmtDay(state.day) + (state.isOpen ? '' : ' \u00b7 closed');
 
+    /* header: shop status + date */
+    var pill = $('shopPill');
+    pill.className = 'shop-pill' + (state.isOpen ? '' : ' paused');
+    $('shopPillLabel').textContent = state.isOpen ? 'Shop: Open' : 'Shop: Paused';
+    $('shopStateNote').textContent = state.isOpen
+      ? 'Open - QR accepting tokens'
+      : 'Paused - QR not accepting tokens';
+    $('shopMeta').textContent = state.counters.waiting + ' waiting \u00b7 ' + fmtDay(state.day);
+    $('shopResumeBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
+    $('shopOpenBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
+    $('shopCloseBtn').className = 'dropdown-item' + (state.isOpen ? '' : ' hidden');
+
+    /* now serving */
     if (state.nowServing) {
-      $('nowNumber').textContent = '#' + state.nowServing.number;
+      $('nowBadge').textContent = state.nowServing.number;
+      $('nowBadge').className = 'now-badge';
+      $('nowNumber').textContent = 'Token #' + state.nowServing.number;
       $('nowNumber').className = 'now-number';
       $('nowSub').textContent = state.counters.waiting
         ? state.counters.waiting + ' waiting in the queue'
         : 'No one else waiting';
     } else {
-      $('nowNumber').textContent = state.isOpen ? '--' : 'Closed';
+      $('nowBadge').textContent = '\u2013';
+      $('nowBadge').className = 'now-badge empty';
+      $('nowNumber').textContent = state.isOpen ? 'No one waiting' : 'Shop closed';
       $('nowNumber').className = 'now-number empty';
-      $('nowSub').textContent = state.isOpen ? 'No token called yet' : 'Day closed. Press Open Shop to start.';
+      $('nowSub').textContent = state.isOpen
+        ? 'Tokens will appear here as customers scan'
+        : 'Press Open shop to start the day';
     }
+
+    /* chip counters */
+    $('chipAll').textContent = state.counters.total;
+    $('chipWaiting').textContent = state.counters.waiting;
+    $('chipServing').textContent = state.counters.serving;
+    $('chipServed').textContent = state.counters.served;
+    $('chipCancelled').textContent = state.counters.skipped + state.counters.cancelled;
+    $('queueCount').textContent = (state.counters.waiting + state.counters.serving) + ' in queue';
+
+    /* summary cards */
+    var servedTotal = 0;
+    var queuedTotal = 0;
+    state.tokens.forEach(function (t) {
+      if (t.status === 'served') servedTotal += Number(t.total) || 0;
+      if (t.status === 'waiting' || t.status === 'serving') queuedTotal += Number(t.total) || 0;
+    });
+    $('sumWaiting').textContent = state.counters.waiting;
+    $('sumWaitingText').textContent = state.counters.waiting
+      ? state.counters.waiting + ' token' + (state.counters.waiting === 1 ? '' : 's') + ' in the queue right now.'
+      : 'Nobody is waiting right now.';
+    $('sumRevenue').textContent = money(servedTotal);
+    $('sumRevenueText').textContent = (state.counters.served || queuedTotal)
+      ? state.counters.served + ' served \u00b7 ' + money(queuedTotal) + ' in the queue'
+      : 'No served tokens yet today.';
 
     $('stWaiting').textContent = state.counters.waiting;
     $('stServed').textContent = state.counters.served;
@@ -268,7 +314,7 @@
     $('closedControls').className = state.isOpen ? 'hidden' : '';
     $('nextBtn').disabled = !state.isOpen || state.counters.waiting === 0;
     $('doneBtn').disabled = !state.isOpen || !state.nowServing;
-    $('closeDayBtn').className = 'btn btn-cancel' + (state.isOpen ? '' : ' hidden');
+    $('closeDayBtn').className = 'btn btn-outline' + (state.isOpen ? '' : ' hidden');
     $('closeDayBtn').disabled = false;
 
     var banner = $('banner');
@@ -287,10 +333,12 @@
     var rows = visibleTokens(state);
     if (!rows.length) {
       var empty = document.createElement('div');
-      empty.className = 'empty-row';
-      empty.textContent = filter === 'queue'
-        ? (state.isOpen ? 'No one is waiting. Ask the customer to scan the QR.' : 'Counter is closed for today.')
-        : 'Nothing here yet.';
+      empty.className = 'queue-empty';
+      empty.textContent = !state.isOpen
+        ? 'Shop is closed for today. Press Open shop to start.'
+        : (filter === 'all'
+          ? 'All tokens completed, well done.'
+          : 'Nothing in this list right now.');
       list.appendChild(empty);
     } else {
       rows.forEach(function (t) { list.appendChild(renderRow(t)); });
@@ -403,12 +451,99 @@
     var chip = e.target.closest('.chip');
     if (!chip) return;
     filter = chip.getAttribute('data-filter');
-    Array.prototype.forEach.call($('chips').children, function (c) { c.className = 'chip'; });
-    chip.className = 'chip on';
+    Array.prototype.forEach.call($('chips').children, function (c) {
+      c.className = 'chip' + (c === chip ? ' on' : '');
+    });
     if (lastState) render(lastState);
   });
 
   $('logoutBtn').addEventListener('click', function () { lock(''); });
+
+  /* ------------------------------------------------------------------ */
+  /* header: clock, dropdowns, shop controls                             */
+  /* ------------------------------------------------------------------ */
+
+  function tickClock() {
+    var el = $('clock');
+    if (!el) return;
+    try {
+      el.textContent = new Date().toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+      });
+    } catch (e) {}
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  function closeDropdowns() {
+    $('shopMenu').className = 'dropdown hidden';
+    $('adminMenu').className = 'dropdown hidden';
+  }
+
+  function toggleDropdown(id) {
+    var box = $(id);
+    var open = box.className.indexOf('hidden') === -1;
+    closeDropdowns();
+    if (!open) box.className = 'dropdown';
+  }
+
+  $('shopPill').addEventListener('click', function (e) {
+    e.stopPropagation();
+    toggleDropdown('shopMenu');
+  });
+
+  $('adminMenuBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    toggleDropdown('adminMenu');
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.dropdown-wrap')) closeDropdowns();
+  });
+
+  $('shopResumeBtn').addEventListener('click', function () {
+    api('/api/admin/start-day', 'POST').then(function (res) {
+      if (res.body && res.body.ok) render(res.body);
+      closeDropdowns();
+    });
+  });
+
+  $('shopOpenBtn').addEventListener('click', function () {
+    api('/api/admin/start-day', 'POST').then(function (res) {
+      if (res.body && res.body.ok) render(res.body);
+      closeDropdowns();
+    });
+  });
+
+  $('shopRotateBtn').addEventListener('click', function () {
+    askConfirm('Rotate the QR code?',
+      'The code inside the QR changes and any sheet printed before this stops working. Print a fresh one after.',
+      'Rotate', function () {
+        api('/api/admin/new-code', 'POST').then(function (res) {
+          if (res.body && res.body.ok) {
+            render(res.body);
+            closeDropdowns();
+            toast('New QR code issued. Print it from Print QR.');
+          }
+        });
+      });
+  });
+
+  $('shopCloseBtn').addEventListener('click', function () {
+    closeDropdowns();
+    $('closeDayBtn').click();
+  });
+
+  $('menuPrintQr').addEventListener('click', function () {
+    closeDropdowns();
+    $('qrBtn').click();
+  });
+
+  $('menuCloseDay').addEventListener('click', function () {
+    closeDropdowns();
+    if (lastState && !lastState.isOpen) $('openShopBtn').click();
+    else $('closeDayBtn').click();
+  });
 
   /* ------------------------------------------------------------------ */
   /* menu tab                                                            */
@@ -560,17 +695,23 @@
 
   var currentTab = 'queue';
 
-  $('tabs').addEventListener('click', function (e) {
+  function showTab(which) {
+    currentTab = which;
+    Array.prototype.forEach.call(document.querySelectorAll('#adminMenu .tab'), function (c) {
+      c.className = 'dropdown-item tab' + (c.getAttribute('data-tab') === which ? ' on' : '');
+    });
+    $('queuePanel').className = which === 'queue' ? '' : 'hidden';
+    $('menuPanel').className = which === 'menu' ? '' : 'hidden';
+    $('historyPanel').className = which === 'history' ? '' : 'hidden';
+    if (which === 'history') loadHistory();
+    else if (lastState) render(lastState);
+    closeDropdowns();
+  }
+
+  $('adminMenu').addEventListener('click', function (e) {
     var tab = e.target.closest('.tab');
     if (!tab) return;
-    currentTab = tab.getAttribute('data-tab');
-    Array.prototype.forEach.call($('tabs').children, function (c) { c.className = 'tab'; });
-    tab.className = 'tab on';
-    $('queuePanel').className = currentTab === 'queue' ? '' : 'hidden';
-    $('menuPanel').className = currentTab === 'menu' ? '' : 'hidden';
-    $('historyPanel').className = currentTab === 'history' ? '' : 'hidden';
-    if (currentTab === 'history') loadHistory();
-    else if (lastState) render(lastState);
+    showTab(tab.getAttribute('data-tab'));
   });
 
   /* ------------------------------------------------------------------ */
@@ -673,7 +814,7 @@
 
     [0, 0.5, 1].forEach(function (f) {
       var y = T + ih - ih * f;
-      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#ecdfcd', 'stroke-width': 1 }));
+      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#e6e9ef', 'stroke-width': 1 }));
     });
 
     var linePts = [];
@@ -683,12 +824,12 @@
       var y = T + ih - h;
       svg.appendChild(svgEl('rect', {
         x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.tokens ? 2 : 0),
-        rx: Math.min(5, barW / 3), fill: '#8c2f1e'
+        rx: Math.min(5, barW / 3), fill: '#3d5a80'
       }));
       if (b.tokens && n <= 14) {
         var t = svgEl('text', {
           x: cx, y: y - 5, 'text-anchor': 'middle', 'font-size': 9,
-          'font-weight': 700, fill: '#7d6555'
+          'font-weight': 700, fill: '#7c8798'
         });
         t.textContent = b.tokens;
         svg.appendChild(t);
@@ -698,7 +839,7 @@
       var step = Math.max(1, Math.ceil(n / 7));
       if ((n - 1 - i) % step === 0) {
         var lb = svgEl('text', {
-          x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7d6555'
+          x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7c8798'
         });
         lb.textContent = bucketLabel(b.key, histRange);
         svg.appendChild(lb);
@@ -708,9 +849,9 @@
     var d = linePts.map(function (p, i) {
       return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
     }).join(' ');
-    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#d97a12', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#e0913c', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
     linePts.forEach(function (p) {
-      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#d97a12' }));
+      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#e0913c' }));
     });
 
     box.appendChild(svg);
@@ -721,7 +862,7 @@
     wrap.textContent = '';
     var parts = [
       { k: 'Served', v: t.served, c: '#1f7a4d' },
-      { k: 'Waiting', v: t.waiting, c: '#d97a12' },
+      { k: 'Waiting', v: t.waiting, c: '#e0913c' },
       { k: 'Skipped', v: t.skipped, c: '#c9a227' },
       { k: 'Cancelled', v: t.cancelled, c: '#b3261e' }
     ].filter(function (p) { return p.v > 0; });
@@ -744,9 +885,9 @@
       }));
       off += frac * C;
     });
-    var big = svgEl('text', { x: 75, y: 72, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: '#2b1a12' });
+    var big = svgEl('text', { x: 75, y: 72, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: '#1f2a37' });
     big.textContent = total;
-    var small = svgEl('text', { x: 75, y: 90, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7d6555', 'letter-spacing': '1' });
+    var small = svgEl('text', { x: 75, y: 90, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7c8798', 'letter-spacing': '1' });
     small.textContent = 'TOKENS';
     svg.appendChild(big);
     svg.appendChild(small);
