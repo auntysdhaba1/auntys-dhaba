@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#3d5a80">
 <meta name="robots" content="noindex, nofollow">
 <title>Aunty's Dhaba - Counter Admin</title>
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body>
 
@@ -174,6 +174,27 @@
   <div id="menuPanel" class="hidden">
     <section class="card">
       <div class="queue-head">
+        <div class="label">Today's special</div>
+        <div class="queue-count" id="subziNote">Not set</div>
+      </div>
+      <div class="setting-row">
+        <input id="subziName" type="text" placeholder="Today's subzi (e.g. Aloo Gobi)" maxlength="80" autocomplete="off">
+        <button class="btn btn-navy" id="saveSubziBtn" type="button">Save subzi</button>
+      </div>
+
+      <div class="queue-head" style="margin-top:18px;">
+        <div class="label">Roti limit</div>
+        <div class="queue-count">per customer, per token</div>
+      </div>
+      <div class="setting-row">
+        <input id="rotiLimit" type="number" inputmode="numeric" min="0" max="99" placeholder="10">
+        <button class="btn btn-navy" id="saveRotiBtn" type="button">Save limit</button>
+      </div>
+      <p class="admin-note" style="margin-top:10px;">Mark the roti dishes below with the <b>Roti</b> button - the limit counts those dishes only.</p>
+    </section>
+
+    <section class="card">
+      <div class="queue-head">
         <div class="label">Menu</div>
         <div class="queue-count" id="dishCount">0 dishes</div>
       </div>
@@ -262,6 +283,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=9"></script>
+<script src="/admin.js?v=10"></script>
 </body>
 </html>

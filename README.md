@@ -9,6 +9,9 @@ A tiny, zero-dependency web app for a QR token queue.
 - **Get My Token is a sticky bar** - it is pinned to the bottom of the customer's screen, so they never scroll to find it.
 - **History tab (admin)** - tokens and revenue by day, week, month and year, drawn as charts: bars for tokens, a line for revenue, a status donut, top dishes and a day-by-day table.
 - **Menu tab (admin)** - type a dish name and price to add it, edit it, mark it sold out, or delete it. The menu is saved and survives Close Day.
+- **Today's subzi** - one line in the Menu tab, saved with one tap, shown to every customer at the top of their menu.
+- **Roti limit** - a number in the Menu tab (default 10). Mark your roti dishes with the **Roti** button; a customer can never order more rotis than the limit, per token. Change the number any time and the new limit applies straight away.
+- **Digital receipt** - the moment a token is served the customer's phone shows a receipt (shop, token, date, items, total) with a Print / save button.
 - **Customers pick dishes** - the customer page shows a Scan / Choose / Collect strip while waiting for the scan, then the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
 - **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1. A green **Open Shop** button sits in the big card at the top of the admin page whenever the counter is closed, so you can never be stuck looking for it.
 
@@ -153,6 +156,15 @@ Prices can have paise (e.g. `25.50`). There is no limit worth worrying about - u
 
 **Your queue view** shows each token's dishes and amount under the token number, so the counter can see what to serve.
 
+### Today's subzi and the roti limit
+
+Both live at the top of the **Menu** tab:
+
+- **Today's special / subzi** - type it (e.g. "Aloo Gobi") and press **Save subzi**. It appears on every customer's menu as "Today's subzi: Aloo Gobi". Clear the box and save to remove it.
+- **Roti limit** - default **10**, change it to any number 0-99 and press **Save limit**. Then mark the roti dishes: each dish row has a **Roti** button that turns green. The limit counts only the dishes marked that way (roti, naan, paratha...), so dal and coffee are never restricted.
+
+The customer's phone shows a live counter ("Rotis: 3 of 10 (7 left)") which turns red at the limit, the **+** button refuses to go past it, and the server rejects an over-limit order too - so the rule holds even if someone fiddles with the page. Raising the limit in the admin takes effect immediately, and dishes already ordered keep their own prices.
+
 ## 8. Token history
 
 The third admin tab, **History**, shows what the shop has actually done. Pick the range with the chips at the top:
@@ -206,6 +218,8 @@ POST /api/admin/menu/add        {name, price}
 POST /api/admin/menu/update     {id, name?, price?, available?}
 POST /api/admin/menu/delete     {id}
 POST /api/admin/new-code
+POST /api/admin/subzi          {name}
+POST /api/admin/settings       {rotiLimit}
 POST /api/admin/next | close-day | start-day
 ```
 

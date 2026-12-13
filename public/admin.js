@@ -356,6 +356,16 @@
 
     renderMenu(state);
 
+    /* today's special + roti limit */
+    var subziInput = $('subziName');
+    var subziName = (state.subzi && state.subzi.name) || '';
+    if (document.activeElement !== subziInput) subziInput.value = subziName;
+    $('subziNote').textContent = subziName ? 'Live on the customer menu' : 'Not set';
+
+    var rotiInput = $('rotiLimit');
+    var limit = state.settings ? state.settings.rotiLimit : 10;
+    if (document.activeElement !== rotiInput) rotiInput.value = String(limit);
+
     $('adminNote').textContent = state.history.length
       ? 'Last closed day: ' + fmtDay(state.history[0].day) + ' \u00b7 ' + state.history[0].counters.total + ' tokens issued.'
       : 'No day closed yet.';
@@ -633,6 +643,14 @@
         if (res.body && res.body.ok) render(res.body);
       });
     }));
+    actions.appendChild(actionBtn(dish.isRoti ? 'Roti \u2713' : 'Roti', dish.isRoti ? 'btn-serve' : '', function () {
+      api('/api/admin/menu/update', 'POST', { id: dish.id, isRoti: !dish.isRoti }).then(function (res) {
+        if (res.body && res.body.ok) {
+          render(res.body);
+          menuAlert(dish.isRoti ? 'Removed from the roti count.' : 'Counted towards the roti limit.', true);
+        }
+      });
+    }));
     actions.appendChild(actionBtn('Edit', '', function () {
       editingDish = dish.id;
       if (lastState) render(lastState);
@@ -667,6 +685,39 @@
     }
     menu.forEach(function (d) { list.appendChild(dishRow(d)); });
   }
+
+  $('saveSubziBtn').addEventListener('click', function () {
+    var name = $('subziName').value.trim();
+    api('/api/admin/subzi', 'POST', { name: name }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        menuAlert(name ? 'Today\'s subzi saved: ' + name : 'Subzi cleared.', true);
+      } else {
+        menuAlert((res.body && res.body.message) || 'Could not save the subzi.');
+      }
+    }).catch(function () { menuAlert('No internet. Try again.'); });
+  });
+
+  $('subziName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('saveSubziBtn').click();
+  });
+
+  $('saveRotiBtn').addEventListener('click', function () {
+    var val = $('rotiLimit').value.trim();
+    if (val === '') { menuAlert('Enter the roti limit.'); return; }
+    api('/api/admin/settings', 'POST', { rotiLimit: val }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        menuAlert('Roti limit set to ' + res.body.settings.rotiLimit + ' per token.', true);
+      } else {
+        menuAlert((res.body && res.body.message) || 'Could not save the limit.');
+      }
+    }).catch(function () { menuAlert('No internet. Try again.'); });
+  });
+
+  $('rotiLimit').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('saveRotiBtn').click();
+  });
 
   $('addDishBtn').addEventListener('click', function () {
     var name = $('dishName').value.trim();

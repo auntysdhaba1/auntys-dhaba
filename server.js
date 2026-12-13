@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.0.0';
-const BUILD_TIME = '13 Dec 2026, 4:10 pm IST';
+const APP_VERSION = 'v2.1.0';
+const BUILD_TIME = '14 Dec 2026, 11:20 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -66,6 +66,8 @@ function emptyState() {
     currentTokenId: null,
     tokens: [],
     menu: [],
+    subzi: { name: '', at: null },
+    settings: { rotiLimit: 10 },
     history: [],
     updatedAt: new Date().toISOString()
   };
@@ -82,6 +84,10 @@ function loadState() {
       if (!Array.isArray(state.history)) state.history = [];
       if (!state.entryCode) state.entryCode = newEntryCode();
       if (!Array.isArray(state.menu)) state.menu = [];
+      if (!state.subzi || typeof state.subzi !== 'object') state.subzi = { name: '', at: null };
+      if (!state.settings || typeof state.settings !== 'object') state.settings = { rotiLimit: 10 };
+      if (!Number.isFinite(Number(state.settings.rotiLimit))) state.settings.rotiLimit = 10;
+      state.menu.forEach(function (d) { if (typeof d.isRoti !== 'boolean') d.isRoti = false; });
     }
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('state load failed:', err.message);
@@ -157,7 +163,16 @@ function cleanPrice(v) {
 function menuForCustomers() {
   return state.menu
     .filter(d => d.available)
-    .map(d => ({ id: d.id, name: d.name, price: d.price }));
+    .map(d => ({ id: d.id, name: d.name, price: d.price, isRoti: !!d.isRoti }));
+}
+
+function rotiLimit() {
+  const n = Number(state.settings && state.settings.rotiLimit);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 10;
+}
+
+function rotiCount(items) {
+  return (items || []).reduce((n, i) => n + (i.isRoti ? i.qty : 0), 0);
 }
 
 /** Turn [{id, qty}] from a customer into a priced snapshot, skipping unknown or sold-out dishes. */
@@ -173,7 +188,7 @@ function buildItems(raw) {
     const dish = state.menu.find(d => d.id === id);
     if (!dish || !dish.available) continue;
     seen.add(id);
-    out.push({ id: dish.id, name: dish.name, price: dish.price, qty });
+    out.push({ id: dish.id, name: dish.name, price: dish.price, qty, isRoti: !!dish.isRoti });
   }
   return out;
 }
@@ -215,6 +230,8 @@ function customerState(deviceId, code) {
     scanOk: !!(code && codeMatches(code)),
     canGetToken: !mine && state.isOpen,
     menu: menuForCustomers(),
+    subzi: state.subzi,
+    rotiLimit: rotiLimit(),
     stamp: STAMP
   };
 }
@@ -275,6 +292,8 @@ function adminState() {
       items: t.items || [], total: t.total || 0
     })),
     menu: state.menu.slice(),
+    subzi: state.subzi,
+    settings: { rotiLimit: rotiLimit() },
     history: state.history.slice(0, 30),
     stamp: STAMP
   };
@@ -443,6 +462,14 @@ async function handle(req, res) {
       });
     }
 
+    const rotis = rotiCount(items);
+    if (rotis > rotiLimit()) {
+      return sendJson(res, 400, {
+        ok: false, error: 'roti_limit',
+        message: 'Roti limit is ' + rotiLimit() + ' per token. Please reduce the rotis.'
+      });
+    }
+
     const now = new Date().toISOString();
     const token = {
       id: crypto.randomBytes(8).toString('hex'),
@@ -486,6 +513,16 @@ async function handle(req, res) {
 
     const extra = buildItems(body.items);
     if (!extra.length) return sendJson(res, 400, { ok: false, error: 'no_items', message: 'Pick at least one dish.' });
+
+    const alreadyRotis = rotiCount(token.items);
+    const extraRotis = rotiCount(extra);
+    if (alreadyRotis + extraRotis > rotiLimit()) {
+      const left = Math.max(0, rotiLimit() - alreadyRotis);
+      return sendJson(res, 400, {
+        ok: false, error: 'roti_limit',
+        message: 'Roti limit is ' + rotiLimit() + ' per token - you can add ' + left + ' more.'
+      });
+    }
 
     for (const it of extra) {
       const line = (token.items || []).find(x => x.id === it.id);
@@ -615,6 +652,26 @@ async function handle(req, res) {
 
       /* ---- menu management ---- */
 
+      if (p === '/api/admin/subzi') {
+        const name = String(body.name == null ? '' : body.name).replace(/\s+/g, ' ').trim();
+        if (name.length > 80) return sendJson(res, 400, { ok: false, error: 'bad_subzi', message: 'Keep the subzi name under 80 characters.' });
+        state.subzi = { name: name, at: name ? new Date().toISOString() : null };
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/settings') {
+        if (body.rotiLimit !== undefined) {
+          const n = Number(body.rotiLimit);
+          if (!Number.isFinite(n) || n < 0 || n > 99) {
+            return sendJson(res, 400, { ok: false, error: 'bad_roti', message: 'Roti limit must be between 0 and 99.' });
+          }
+          state.settings.rotiLimit = Math.floor(n);
+        }
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
       if (p === '/api/admin/menu/add') {
         const name = cleanName(body.name);
         const price = cleanPrice(body.price);
@@ -646,6 +703,7 @@ async function handle(req, res) {
           dish.price = price;
         }
         if (body.available !== undefined) dish.available = !!body.available;
+        if (body.isRoti !== undefined) dish.isRoti = !!body.isRoti;
         saveState();
         return sendJson(res, 200, adminState());
       }

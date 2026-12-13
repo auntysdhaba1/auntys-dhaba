@@ -22,6 +22,13 @@
     menuTotal: document.getElementById('menuTotal'),
     menuList: document.getElementById('menuList'),
     menuEmpty: document.getElementById('menuEmpty'),
+    subziLine: document.getElementById('subziLine'),
+    rotiNote: document.getElementById('rotiNote'),
+    receipt: document.getElementById('receipt'),
+    receiptMeta: document.getElementById('receiptMeta'),
+    receiptLines: document.getElementById('receiptLines'),
+    receiptTotal: document.getElementById('receiptTotal'),
+    printReceiptBtn: document.getElementById('printReceiptBtn'),
     getCard: document.getElementById('getCard'),
     getBtn: document.getElementById('getTokenBtn'),
     getHint: document.getElementById('getHint'),
@@ -71,6 +78,9 @@
   var timer = null;
   var delay = POLL_MS;
 
+  var subzi = { name: '' };
+  var rotiLimit = 10;
+  var myRotis = 0;          // rotis already on my token
   var menu = [];            // dishes from the server
   var menuSignature = '';   // rebuild the list only when the menu really changed
   var picked = {};          // dishId -> qty
@@ -98,6 +108,28 @@
       if (q > 0) out.push({ id: menu[i].id, qty: q });
     }
     return out;
+  }
+
+  function rotiInPick() {
+    var n = 0;
+    for (var i = 0; i < menu.length; i++) {
+      if (menu[i].isRoti) n += picked[menu[i].id] || 0;
+    }
+    return n;
+  }
+
+  function rotiLeft() {
+    return Math.max(0, rotiLimit - myRotis);
+  }
+
+  function paintRotiNote() {
+    var hasRoti = menu.some(function (d) { return d.isRoti; });
+    if (!hasRoti) { el.rotiNote.className = 'roti-note hidden'; return; }
+    var used = myRotis + rotiInPick();
+    var left = Math.max(0, rotiLimit - used);
+    el.rotiNote.className = 'roti-note' + (left === 0 ? ' full' : '');
+    el.rotiNote.textContent = 'Rotis: ' + used + ' of ' + rotiLimit +
+      (left === 0 ? ' - limit reached' : ' (' + left + ' left)');
   }
 
   function clearPicked() {
@@ -199,7 +231,18 @@
     if (!row) return;
     var id = row.getAttribute('data-id');
     var act = btn.getAttribute('data-act');
+    var dish = null;
+    for (var i = 0; i < menu.length; i++) if (menu[i].id === id) dish = menu[i];
     var q = picked[id] || 0;
+
+    if (act === 'inc' && dish && dish.isRoti && rotiInPick() + 1 > rotiLeft()) {
+      if (navigator.vibrate) navigator.vibrate([12, 40, 12]);
+      showAlert('Roti limit is ' + rotiLimit + ' per token - you cannot add more rotis.');
+      paintRotiNote();
+      return;
+    }
+    if (act !== 'inc') showAlert('');
+
     q = act === 'inc' ? Math.min(30, q + 1) : Math.max(0, q - 1);
     if (q === 0) delete picked[id]; else picked[id] = q;
     row.querySelector('.qty-num').textContent = String(q);
@@ -231,6 +274,7 @@
         : 'Pick the extra dishes you want to add.';
     }
     if (count === 0 && mode === 'get') el.getBtn.disabled = true;
+    paintRotiNote();
   }
 
   /* ---------- render ---------- */
@@ -261,6 +305,42 @@
     el.myOrder.appendChild(total);
   }
 
+  function renderReceipt(mine) {
+    if (!mine || mine.status !== 'served') {
+      el.receipt.className = 'receipt hidden';
+      el.myOrder.className = 'order-lines';
+      return;
+    }
+    el.receipt.className = 'receipt';
+    // the receipt repeats the order, so hide the plain list once it is served
+    el.myOrder.className = 'order-lines hidden';
+
+    var when = '';
+    try {
+      when = new Date(mine.orderUpdatedAt || Date.now()).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: true
+      });
+    } catch (e) { when = ''; }
+
+    el.receiptMeta.textContent = 'Token #' + mine.number + ' \u00b7 ' + when;
+
+    el.receiptLines.textContent = '';
+    (mine.items || []).forEach(function (it) {
+      var line = document.createElement('div');
+      line.className = 'receipt-line';
+      var l = document.createElement('span');
+      l.textContent = it.qty + ' \u00d7 ' + it.name;
+      var r = document.createElement('span');
+      r.textContent = money(it.price * it.qty);
+      line.appendChild(l);
+      line.appendChild(r);
+      el.receiptLines.appendChild(line);
+    });
+
+    el.receiptTotal.textContent = money(mine.total || 0);
+  }
+
   function render(state) {
     if (!state || !state.ok) return;
 
@@ -288,6 +368,16 @@
       forgetCode();
     }
 
+    subzi = state.subzi || { name: '' };
+    rotiLimit = typeof state.rotiLimit === 'number' ? state.rotiLimit : 10;
+
+    if (subzi.name) {
+      el.subziLine.className = 'subzi-line';
+      el.subziLine.textContent = "Today's subzi: " + subzi.name;
+    } else {
+      el.subziLine.className = 'subzi-line hidden';
+    }
+
     menu = state.menu || [];
     var sig = JSON.stringify(menu);
     if (sig !== menuSignature) {
@@ -299,7 +389,9 @@
     var editable = !!mine && (mine.status === 'waiting' || mine.status === 'serving');
 
     /* ---- my token card ---- */
+    myRotis = 0;
     if (mine) {
+      (mine.items || []).forEach(function (it) { if (it.isRoti) myRotis += it.qty; });
       el.myCard.className = 'card my-card';
       el.myLabel.textContent = 'Your Token';
       el.myNumber.textContent = '#' + mine.number;
@@ -321,7 +413,9 @@
         el.myAhead.innerHTML = 'This token was cancelled.<br>Please ask at the counter.';
       }
       renderOrder(mine);
+      renderReceipt(mine);
     } else {
+      el.receipt.className = 'receipt hidden';
       el.myCard.className = 'card my-card hidden';
     }
 
@@ -465,6 +559,15 @@
   }
 
   el.getBtn.addEventListener('click', submit);
+
+  el.printReceiptBtn.addEventListener('click', function () {
+    document.body.classList.add('print-receipt');
+    window.print();
+  });
+
+  window.addEventListener('afterprint', function () {
+    document.body.classList.remove('print-receipt');
+  });
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#8c2f1e">
 <title>Aunty's Dhaba - Token</title>
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body class="customer">
 <div class="wrap">
@@ -45,6 +45,17 @@
     <div class="pill" id="myPill">Waiting</div>
     <div class="ahead" id="myAhead"></div>
     <div class="order-lines" id="myOrder"></div>
+
+    <div class="receipt hidden" id="receipt">
+      <div class="receipt-top">
+        <div class="receipt-shop">Aunty's Dhaba</div>
+        <div class="receipt-sub" id="receiptMeta"></div>
+      </div>
+      <div class="receipt-lines" id="receiptLines"></div>
+      <div class="receipt-total"><span>Total</span><span id="receiptTotal"></span></div>
+      <div class="receipt-foot">Thank you - please visit again</div>
+      <button class="btn btn-ghost" id="printReceiptBtn" type="button">Print / save receipt</button>
+    </div>
   </section>
 
   <section class="card hidden" id="menuCard">
@@ -52,6 +63,8 @@
       <div class="label" id="menuLabel">Menu</div>
       <div class="menu-total" id="menuTotal">Total &#8377;0</div>
     </div>
+    <div class="subzi-line hidden" id="subziLine"></div>
+    <div class="roti-note hidden" id="rotiNote"></div>
     <div class="menu-list" id="menuList"></div>
     <p class="hint hidden" id="menuEmpty">The menu is being updated. Please ask at the counter.</p>
   </section>
@@ -67,6 +80,6 @@
     <p class="hint" id="getHint">Pick your dishes, then tap the button.</p>
   </div>
 </div>
-<script src="/app.js?v=9"></script>
+<script src="/app.js?v=10"></script>
 </body>
 </html>
