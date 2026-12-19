@@ -284,6 +284,8 @@
     $('shopMeta').textContent = state.counters.waiting + ' waiting \u00b7 ' + fmtDay(state.day);
 
     var show = function (id, on) { $(id).className = 'dropdown-item' + (on ? '' : ' hidden'); };
+    $('menuPauseBtn').textContent = state.paused ? 'Resume QR' : 'Pause QR';
+    $('menuPauseBtn').className = 'dropdown-item' + (state.isOpen ? '' : ' hidden');
     show('shopPauseBtn', state.isOpen && !state.paused);
     show('shopResumeBtn', state.isOpen && state.paused);
     show('shopOpenBtn', !state.isOpen);
@@ -602,6 +604,19 @@
   $('menuPrintQr').addEventListener('click', function () {
     closeDropdowns();
     $('qrBtn').click();
+  });
+
+  $('menuPauseBtn').addEventListener('click', function () {
+    var toPause = !(lastState && lastState.paused);
+    closeDropdowns();
+    api('/api/admin/pause', 'POST', { paused: toPause }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        toast(toPause
+          ? 'QR paused. Customers cannot order until you press Resume QR.'
+          : 'QR is live again. Customers can order.');
+      }
+    });
   });
 
   $('menuCloseDay').addEventListener('click', function () {
