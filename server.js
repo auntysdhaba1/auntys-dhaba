@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.5.0';
-const BUILD_TIME = '20 Dec 2026, 10:15 am IST';
+const APP_VERSION = 'v2.6.0';
+const BUILD_TIME = '20 Dec 2026, 1:05 pm IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -69,6 +69,7 @@ function emptyState() {
     menu: [],
     subzi: { name: '', at: null },
     settings: { rotiLimit: 10 },
+    collections: [],
     history: [],
     updatedAt: new Date().toISOString()
   };
@@ -88,6 +89,7 @@ function loadState() {
       if (!state.subzi || typeof state.subzi !== 'object') state.subzi = { name: '', at: null };
       if (!state.settings || typeof state.settings !== 'object') state.settings = { rotiLimit: 10 };
       if (typeof state.paused !== 'boolean') state.paused = false;
+      if (!Array.isArray(state.collections)) state.collections = [];
       if (!Number.isFinite(Number(state.settings.rotiLimit))) state.settings.rotiLimit = 10;
       state.menu.forEach(function (d) {
         if (typeof d.isRoti !== 'boolean') d.isRoti = false;
@@ -325,6 +327,7 @@ function adminState() {
     menu: state.menu.slice(),
     subzi: state.subzi,
     settings: { rotiLimit: rotiLimit() },
+    collections: state.collections.slice().sort((a, b) => (a.day < b.day ? -1 : 1)),
     history: state.history.slice(0, 30),
     stamp: STAMP
   };
@@ -695,6 +698,63 @@ async function handle(req, res) {
         state.isOpen = true;
         state.paused = false;
         state.day = businessDate();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/history/delete') {
+        const day = String(body.day || '');
+        const numbers = Array.isArray(body.numbers) ? body.numbers.map(Number) : [];
+        if (!day || !numbers.length) {
+          return sendJson(res, 400, { ok: false, error: 'bad_request', message: 'Pick at least one token to delete.' });
+        }
+
+        let removed = 0;
+        if (day === state.day) {
+          const before = state.tokens.length;
+          state.tokens = state.tokens.filter(t => numbers.indexOf(t.number) === -1);
+          removed = before - state.tokens.length;
+          if (state.currentTokenId && !state.tokens.some(t => t.id === state.currentTokenId)) {
+            state.currentTokenId = null;
+          }
+        } else {
+          const rec = state.history.find(r => r.day === day);
+          if (!rec) return sendJson(res, 404, { ok: false, error: 'not_found', message: 'That day is not in the history.' });
+          const before = rec.tokens.length;
+          rec.tokens = rec.tokens.filter(t => numbers.indexOf(t.number) === -1);
+          removed = before - rec.tokens.length;
+          const c = { waiting: 0, serving: 0, served: 0, skipped: 0, cancelled: 0, total: rec.tokens.length };
+          rec.tokens.forEach(t => { if (c[t.status] !== undefined) c[t.status]++; });
+          rec.counters = c;
+        }
+
+        saveState();
+        return sendJson(res, 200, Object.assign(adminState(), { deleted: removed }));
+      }
+
+      if (p === '/api/admin/collection') {
+        const day = String(body.day || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+          return sendJson(res, 400, { ok: false, error: 'bad_day', message: 'Pick the date for this collection.' });
+        }
+        const upi = Math.max(0, Math.round((Number(body.upi) || 0) * 100) / 100);
+        const cash = Math.max(0, Math.round((Number(body.cash) || 0) * 100) / 100);
+        let rec = state.collections.find(c => c.day === day);
+        if (!rec) {
+          rec = { day: day, upi: 0, cash: 0 };
+          state.collections.push(rec);
+        }
+        rec.upi = upi;
+        rec.cash = cash;
+        rec.updatedAt = new Date().toISOString();
+        state.collections = state.collections.filter(c => c.upi > 0 || c.cash > 0);
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/collection/delete') {
+        const day = String(body.day || '');
+        state.collections = state.collections.filter(c => c.day !== day);
         saveState();
         return sendJson(res, 200, adminState());
       }

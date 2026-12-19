@@ -390,6 +390,7 @@
     }
 
     renderMenu(state);
+    if (currentTab === 'collection') renderCollections();
 
     /* today's special + roti limit */
     var subziInput = $('subziName');
@@ -836,7 +837,9 @@
     $('queuePanel').className = which === 'queue' ? '' : 'hidden';
     $('menuPanel').className = which === 'menu' ? '' : 'hidden';
     $('historyPanel').className = which === 'history' ? '' : 'hidden';
+    $('collectionPanel').className = which === 'collection' ? '' : 'hidden';
     if (which === 'history') loadHistory();
+    else if (which === 'collection') renderCollections();
     else if (lastState) render(lastState);
     closeDropdowns();
   }
@@ -918,7 +921,7 @@
   }
 
   function tokenStatusOk(t) {
-    if (histStatus === 'all') return t.status === 'served' || t.status === 'skipped' || t.status === 'cancelled';
+    if (histStatus === 'all') return true;      // everything, including tokens still in the queue
     return t.status === histStatus;
   }
 
@@ -957,8 +960,9 @@
     box.textContent = '';
     var byDay = {};
     list.forEach(function (t) {
-      if (!byDay[t.day]) byDay[t.day] = { day: t.day, served: 0, skipped: 0, cancelled: 0, total: 0 };
-      byDay[t.day][t.status] = (byDay[t.day][t.status] || 0) + 1;
+      if (!byDay[t.day]) byDay[t.day] = { day: t.day, served: 0, skipped: 0, cancelled: 0, waiting: 0, total: 0 };
+      var st = (t.status === 'serving' || t.status === 'waiting') ? 'waiting' : t.status;
+      byDay[t.day][st] = (byDay[t.day][st] || 0) + 1;
       byDay[t.day].total++;
     });
     var days = Object.keys(byDay).sort();
@@ -994,7 +998,7 @@
       var b = byDay[d];
       var cx = L + slot * idx + slot / 2;
       var bottom = T + ih;
-      var parts = [['served', '#2f8f5b'], ['skipped', '#e0a13c'], ['cancelled', '#c0392b']];
+      var parts = [['served', '#2f8f5b'], ['waiting', '#9fb6cf'], ['skipped', '#e0a13c'], ['cancelled', '#c0392b']];
       parts.forEach(function (p) {
         var n = b[p[0]] || 0;
         if (!n) return;
@@ -1006,9 +1010,12 @@
         }));
       });
       totals.push([cx, T + ih - (b.total / max) * ih]);
-      var lb = svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
-      lb.textContent = shortDate(d);
-      svg.appendChild(lb);
+      var step = Math.max(1, Math.ceil(days.length / 8));
+      if ((days.length - 1 - idx) % step === 0) {
+        var lb = svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
+        lb.textContent = shortDate(d);
+        svg.appendChild(lb);
+      }
     });
 
     var d2 = totals.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
@@ -1033,12 +1040,30 @@
     $('histCount').textContent = list.length + (list.length === 1 ? ' token' : ' tokens');
     if (!list.length) {
       emptyChart(box, 'Nothing here yet.');
+      paintBulkBar();
       return;
     }
     var table = document.createElement('table');
     table.className = 'hist-table hist-tokens';
     var head = document.createElement('tr');
-    ['Token', 'Time', 'Status', 'Order', 'Total', 'Wait'].forEach(function (h) {
+
+    var thSel = document.createElement('th');
+    thSel.className = 'sel-cell';
+    var all = document.createElement('input');
+    all.type = 'checkbox';
+    all.id = 'histSelectAll';
+    all.checked = list.length > 0 && list.every(function (t) { return selected.has(t.day + '#' + t.number); });
+    all.addEventListener('change', function () {
+      list.forEach(function (t) {
+        var key = t.day + '#' + t.number;
+        if (all.checked) selected.add(key); else selected.delete(key);
+      });
+      drawTable(list);
+    });
+    thSel.appendChild(all);
+    head.appendChild(thSel);
+
+    ['Token', 'Time', 'Status', 'Order', 'Total', 'Wait', ''].forEach(function (h) {
       var th = document.createElement('th');
       th.textContent = h;
       head.appendChild(th);
@@ -1047,6 +1072,22 @@
 
     list.slice().sort(function (a, b) { return b.number - a.number; }).forEach(function (t) {
       var tr = document.createElement('tr');
+      var key = t.day + '#' + t.number;
+      if (selected.has(key)) tr.className = 'picked';
+
+      var cSel = document.createElement('td');
+      cSel.className = 'sel-cell';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selected.has(key);
+      cb.addEventListener('change', function () {
+        if (cb.checked) selected.add(key); else selected.delete(key);
+        tr.className = cb.checked ? 'picked' : '';
+        paintBulkBar();
+      });
+      cSel.appendChild(cb);
+      tr.appendChild(cSel);
+
       var c1 = document.createElement('td');
       c1.textContent = '#' + t.number;
       c1.className = 'strong';
@@ -1070,11 +1111,69 @@
       var c6 = document.createElement('td');
       var w = waitMinutes(t);
       c6.textContent = w === null ? '-' : (w < 1 ? '<1 min' : Math.round(w) + ' min');
-      [c1, c2, c3, c4, c5, c6].forEach(function (c) { tr.appendChild(c); });
+      var cDel = document.createElement('td');
+      cDel.className = 'del-cell';
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'row-del';
+      del.innerHTML = '&times;';
+      del.title = 'Delete token #' + t.number;
+      del.addEventListener('click', function () { deleteTokens([t]); });
+      cDel.appendChild(del);
+
+      [c1, c2, c3, c4, c5, c6, cDel].forEach(function (c) { tr.appendChild(c); });
       table.appendChild(tr);
     });
     box.appendChild(table);
+    paintBulkBar();
   }
+
+  /* ---------- selection + delete ---------- */
+
+  var selected = new Set();
+
+  function paintBulkBar() {
+    var bar = $('bulkBar');
+    var n = selected.size;
+    bar.className = 'bulk-bar' + (n ? '' : ' hidden');
+    $('bulkCount').textContent = n + ' selected';
+  }
+
+  function deleteTokens(list) {
+    if (!list.length) return;
+    var label = list.length === 1 ? 'token #' + list[0].number : list.length + ' tokens';
+    askConfirm('Delete ' + label + '?',
+      'They are removed from the records for that day and the counts and totals change with them. This cannot be undone.',
+      'Delete', function () {
+        var byDay = {};
+        list.forEach(function (t) {
+          if (!byDay[t.day]) byDay[t.day] = [];
+          byDay[t.day].push(t.number);
+        });
+        var days = Object.keys(byDay);
+        Promise.all(days.map(function (day) {
+          return api('/api/admin/history/delete', 'POST', { day: day, numbers: byDay[day] });
+        })).then(function (results) {
+          selected.clear();
+          var last = results[results.length - 1];
+          if (last && last.body && last.body.ok) {
+            render(last.body);
+            histFlash('Deleted ' + label + '.', true);
+          }
+          reloadRange();
+        }).catch(function () { histFlash('Could not delete. Try again.'); });
+      });
+  }
+
+  $('bulkDeleteBtn').addEventListener('click', function () {
+    var list = scopeTokens().filter(function (t) { return selected.has(t.day + '#' + t.number); });
+    deleteTokens(list);
+  });
+
+  $('bulkClearBtn').addEventListener('click', function () {
+    selected.clear();
+    renderHistory();
+  });
 
   function drawDays() {
     var box = $('dayChips');
@@ -1280,6 +1379,247 @@
 
   window.addEventListener('afterprint', function () {
     document.body.classList.remove('print-history');
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* collections tab                                                     */
+  /* ------------------------------------------------------------------ */
+
+  function colEntries() {
+    return (lastState && lastState.collections) || [];
+  }
+
+  function colToday() {
+    return istToday();
+  }
+
+  function mondayOf(day) {
+    var d = new Date(day + 'T00:00:00Z');
+    var dow = (d.getUTCDay() + 6) % 7;
+    return new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
+  }
+
+  function colSum(list) {
+    return list.reduce(function (n, c) { return n + c.upi + c.cash; }, 0);
+  }
+
+  function groupCollections(keyFn) {
+    var map = {};
+    colEntries().forEach(function (c) {
+      var k = keyFn(c.day);
+      if (!map[k]) map[k] = { key: k, upi: 0, cash: 0 };
+      map[k].upi += c.upi;
+      map[k].cash += c.cash;
+    });
+    return Object.keys(map).sort().map(function (k) {
+      var b = map[k];
+      b.total = b.upi + b.cash;
+      return b;
+    });
+  }
+
+  function drawColChart(boxId, buckets, labelFn) {
+    var box = $(boxId);
+    box.textContent = '';
+    if (!buckets.length) {
+      emptyChart(box, 'No collections yet.');
+      return;
+    }
+    var W = 460, H = 210, L = 40, R = 10, T = 14, B = 32;
+    var iw = W - L - R, ih = H - T - B;
+    var max = Math.max.apply(null, buckets.map(function (b) { return b.total; })) || 1;
+    var slot = iw / buckets.length;
+    var barW = Math.max(8, Math.min(34, slot * 0.5));
+
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+    for (var i = 0; i <= 4; i++) {
+      var y = T + ih - (ih * i) / 4;
+      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#eef1f5', 'stroke-width': 1 }));
+      var lab = svgEl('text', { x: L - 8, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: '#98a2b3' });
+      lab.textContent = Math.round((max / 4) * i);
+      svg.appendChild(lab);
+    }
+
+    var tops = [];
+    buckets.forEach(function (b, idx) {
+      var cx = L + slot * idx + slot / 2;
+      var bottom = T + ih;
+      [['upi', '#3d5a80'], ['cash', '#2f8f5b']].forEach(function (p) {
+        var v = b[p[0]];
+        if (!v) return;
+        var h = (v / max) * ih;
+        bottom -= h;
+        svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: bottom, width: barW, height: h, fill: p[1], rx: 2 }));
+      });
+      tops.push([cx, T + ih - (b.total / max) * ih]);
+      var step = Math.max(1, Math.ceil(buckets.length / 8));
+      if ((buckets.length - 1 - idx) % step === 0) {
+        var lb = svgEl('text', { x: cx, y: H - 11, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
+        lb.textContent = labelFn(b.key);
+        svg.appendChild(lb);
+      }
+    });
+
+    var d = tops.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#e0913c', 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
+    tops.forEach(function (p) { svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#e0913c' })); });
+
+    box.appendChild(svg);
+  }
+
+  function drawColList(boxId, buckets, labelFn, withDelete) {
+    var box = $(boxId);
+    box.textContent = '';
+    if (!buckets.length) return;
+    var table = document.createElement('table');
+    table.className = 'hist-table col-table';
+    var head = document.createElement('tr');
+    ['Period', 'UPI', 'Cash', 'Total'].concat(withDelete ? [''] : []).forEach(function (h) {
+      var th = document.createElement('th');
+      th.textContent = h;
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+
+    buckets.slice().reverse().forEach(function (b) {
+      var tr = document.createElement('tr');
+      var c1 = document.createElement('td');
+      c1.textContent = labelFn(b.key);
+      var c2 = document.createElement('td');
+      c2.textContent = money(b.upi);
+      var c3 = document.createElement('td');
+      c3.textContent = money(b.cash);
+      var c4 = document.createElement('td');
+      c4.textContent = money(b.total);
+      c4.className = 'strong';
+      [c1, c2, c3, c4].forEach(function (c) { tr.appendChild(c); });
+
+      if (withDelete) {
+        var c5 = document.createElement('td');
+        c5.className = 'del-cell';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'row-del';
+        del.innerHTML = '&times;';
+        del.title = 'Remove ' + b.key;
+        del.addEventListener('click', function () {
+          askConfirm('Remove the collection for ' + labelFn(b.key) + '?', 'The day entry is deleted.', 'Remove', function () {
+            api('/api/admin/collection/delete', 'POST', { day: b.key }).then(function (res) {
+              if (res.body && res.body.ok) { render(res.body); renderCollections(); colFlash('Removed.', true); }
+            });
+          });
+        });
+        c5.appendChild(del);
+        tr.appendChild(c5);
+      }
+      table.appendChild(tr);
+    });
+    box.appendChild(table);
+  }
+
+  function colFlash(msg, ok) {
+    var box = $('colAlert');
+    if (!msg) { box.className = 'alert'; box.textContent = ''; return; }
+    box.className = 'alert show';
+    box.style.color = ok ? '#1f7a4d' : '';
+    box.style.background = ok ? '#e8f5ec' : '';
+    box.style.borderColor = ok ? '#cfe9d8' : '';
+    box.textContent = msg;
+    setTimeout(function () { if (box.textContent === msg) colFlash(''); }, 4000);
+  }
+
+  function renderCollections() {
+    var entries = colEntries();
+    var today = colToday();
+    var weekStart = mondayOf(today);
+    var monthStart = today.slice(0, 7);
+
+    var todayTotal = 0, weekTotal = 0, monthTotal = 0, upiAll = 0, cashAll = 0;
+    entries.forEach(function (c) {
+      var t = c.upi + c.cash;
+      if (c.day === today) todayTotal += t;
+      if (c.day >= weekStart && c.day <= today) weekTotal += t;
+      if (c.day.slice(0, 7) === monthStart) monthTotal += t;
+      upiAll += c.upi;
+      cashAll += c.cash;
+    });
+
+    $('colKToday').textContent = money(todayTotal);
+    $('colKWeek').textContent = money(weekTotal);
+    $('colKMonth').textContent = money(monthTotal);
+    $('colKAll').textContent = money(upiAll + cashAll);
+    $('colKSplit').textContent = money(upiAll) + ' / ' + money(cashAll);
+
+    var todayEntry = entries.filter(function (c) { return c.day === today; })[0];
+    $('colSaved').textContent = todayEntry
+      ? 'Today: ' + money(todayEntry.upi + todayEntry.cash) + ' saved'
+      : 'Today not saved yet';
+
+    /* day view */
+    var byDay = entries.slice().sort(function (a, b) { return a.day < b.day ? -1 : 1; }).map(function (c) {
+      return { key: c.day, upi: c.upi, cash: c.cash, total: c.upi + c.cash };
+    }).slice(-14);
+    drawColChart('colDayChart', byDay, function (k) { return shortDate(k); });
+    drawColList('colDayList', byDay, function (k) { return dayLabel(k); }, true);
+
+    /* week view */
+    var byWeek = groupCollections(mondayOf).slice(-8);
+    drawColChart('colWeekChart', byWeek, function (k) { return shortDate(k); });
+    drawColList('colWeekList', byWeek, function (k) { return 'Week of ' + dayLabel(k); }, false);
+
+    /* month view */
+    var byMonth = groupCollections(function (d) { return d.slice(0, 7); }).slice(-6);
+    drawColChart('colMonthChart', byMonth, function (k) {
+      var p = k.split('-');
+      return MONTHS[Number(p[1]) - 1] + " '" + p[0].slice(2);
+    });
+    drawColList('colMonthList', byMonth, function (k) {
+      var p = k.split('-');
+      return MONTHS[Number(p[1]) - 1] + ' ' + p[0];
+    }, false);
+
+    if (!$('colDate').value) $('colDate').value = today;
+  }
+
+  /* entry form */
+  $('colTodayBtn').addEventListener('click', function () {
+    $('colDate').value = colToday();
+    var todayEntry = colEntries().filter(function (c) { return c.day === colToday(); })[0];
+    $('colUpi').value = todayEntry ? todayEntry.upi : '';
+    $('colCash').value = todayEntry ? todayEntry.cash : '';
+  });
+
+  $('colDate').addEventListener('change', function () {
+    var e = colEntries().filter(function (c) { return c.day === $('colDate').value; })[0];
+    $('colUpi').value = e ? e.upi : '';
+    $('colCash').value = e ? e.cash : '';
+  });
+
+  $('colSaveBtn').addEventListener('click', function () {
+    var day = $('colDate').value;
+    if (!day) { colFlash('Pick the date first.'); return; }
+    var upi = Number($('colUpi').value || 0);
+    var cash = Number($('colCash').value || 0);
+    if (upi < 0 || cash < 0) { colFlash('Amounts cannot be negative.'); return; }
+    api('/api/admin/collection', 'POST', { day: day, upi: upi, cash: cash }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        renderCollections();
+        colFlash('Saved ' + money(upi + cash) + ' for ' + dayLabel(day) + '.', true);
+      } else {
+        colFlash((res.body && res.body.message) || 'Could not save that.');
+      }
+    }).catch(function () { colFlash('No internet. Try again.'); });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var body = $(btn.getAttribute('data-toggle'));
+      var open = body.className.indexOf('hidden') === -1;
+      body.className = open ? 'hidden' : '';
+      var chev = btn.querySelector('.chev');
+      if (chev) chev.innerHTML = open ? '&#9656;' : '&#9662;';
+    });
   });
 
   /* ------------------------------------------------------------------ */

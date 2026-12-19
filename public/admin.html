@@ -90,6 +90,7 @@
           <button class="dropdown-item tab" data-tab="menu" type="button">Menu</button>
           <button class="dropdown-item" id="menuPrintQr" type="button">Print QR</button>
           <button class="dropdown-item tab" data-tab="history" type="button">History</button>
+          <button class="dropdown-item tab" data-tab="collection" type="button">Collections</button>
           <button class="dropdown-item" id="menuCloseDay" type="button">Close day</button>
           <button class="dropdown-item" id="logoutBtn" type="button">Sign out</button>
         </div>
@@ -299,6 +300,7 @@
             <div class="chart" id="statusChart"><div class="empty-chart">No tokens in this range.</div></div>
             <div class="legend legend-row">
               <span><i class="lg served"></i>Served</span>
+              <span><i class="lg waiting"></i>Waiting</span>
               <span><i class="lg skipped"></i>Skipped</span>
               <span><i class="lg cancelled"></i>Cancelled</span>
               <span><i class="lg total"></i>Total</span>
@@ -323,10 +325,80 @@
         <div class="label">Token history</div>
         <div class="queue-count" id="histCount">0 tokens</div>
       </div>
+      <div class="bulk-bar hidden" id="bulkBar">
+        <span id="bulkCount">0 selected</span>
+        <button class="btn btn-sm btn-danger" id="bulkDeleteBtn" type="button">Delete selected</button>
+        <button class="btn btn-sm btn-ghost" id="bulkClearBtn" type="button">Clear</button>
+      </div>
       <div id="histTable"><div class="empty-chart">Nothing here yet.</div></div>
     </section>
 
     <p class="admin-note" id="histNote">A day is filed when you press Close day. Today is shown live.</p>
+  </div>
+
+  <!-- ================= collections ================= -->
+  <div id="collectionPanel" class="hidden">
+
+    <div class="hist-head">
+      <div class="hist-title"><span class="avatar avatar-sm">A</span> Collections</div>
+      <div class="hist-actions">
+        <button class="btn btn-sm btn-navy" id="colTodayBtn" type="button">Today</button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Record UPI and cash</div>
+        <div class="queue-count" id="colSaved">Not saved yet</div>
+      </div>
+      <div class="col-form">
+        <label class="col-field"><span>Date</span><input type="date" id="colDate"></label>
+        <label class="col-field"><span>UPI</span><input type="number" id="colUpi" min="0" step="1" placeholder="0"></label>
+        <label class="col-field"><span>Cash</span><input type="number" id="colCash" min="0" step="1" placeholder="0"></label>
+        <button class="btn btn-navy" id="colSaveBtn" type="button">Save day</button>
+      </div>
+      <div class="alert" id="colAlert"></div>
+    </section>
+
+    <div class="kpi-strip">
+      <div class="kpi"><span class="label">Today</span><b id="colKToday">&#8377;0</b></div>
+      <div class="kpi"><span class="label">This week</span><b id="colKWeek">&#8377;0</b></div>
+      <div class="kpi"><span class="label">This month</span><b id="colKMonth">&#8377;0</b></div>
+      <div class="kpi"><span class="label">All time</span><b id="colKAll">&#8377;0</b></div>
+      <div class="kpi"><span class="label">UPI / Cash</span><b id="colKSplit">0 / 0</b></div>
+    </div>
+
+    <section class="card collapsible" id="colDaySection">
+      <button class="graph-head" data-toggle="colDayBody" type="button">
+        <span>By day</span><span class="chev">&#9662;</span>
+      </button>
+      <div id="colDayBody">
+        <div class="chart" id="colDayChart"><div class="empty-chart">No collections yet.</div></div>
+        <div id="colDayList"></div>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="colWeekSection">
+      <button class="graph-head" data-toggle="colWeekBody" type="button">
+        <span>By week</span><span class="chev">&#9662;</span>
+      </button>
+      <div id="colWeekBody">
+        <div class="chart" id="colWeekChart"><div class="empty-chart">No collections yet.</div></div>
+        <div id="colWeekList"></div>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="colMonthSection">
+      <button class="graph-head" data-toggle="colMonthBody" type="button">
+        <span>By month</span><span class="chev">&#9662;</span>
+      </button>
+      <div id="colMonthBody">
+        <div class="chart" id="colMonthChart"><div class="empty-chart">No collections yet.</div></div>
+        <div id="colMonthList"></div>
+      </div>
+    </section>
+
+    <p class="admin-note">Enter what you took in UPI and in cash at the end of each day. Weekly and monthly totals build themselves from these day entries.</p>
   </div>
 
   <div class="footer" id="stamp">Aunty's Dhaba</div>
@@ -361,6 +433,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=14"></script>
+<script src="/admin.js?v=15"></script>
 </body>
 </html>

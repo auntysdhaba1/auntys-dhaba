@@ -202,9 +202,24 @@ The History tab is a working page of its own:
 - **Graphs** (collapsible, with the date range in the title): *Tokens by day & status* - stacked bars for served/skipped/cancelled with a dashed total line - and *Collections by day - UPI + Cash*.
 - **Days**: a chip per day in the range; tap one to see that day's tokens.
 - **Token history table**: token, time, status, the order, the total and the wait, newest first.
+- **Delete tokens**: every row has a checkbox (and the header checkbox selects the whole day), then **Delete selected** removes them after a confirm. Each row also has its own **×** button. Deleting works on today's live tokens and on any filed day, and the counts and totals follow immediately.
 - **CSV** downloads a real file (`Date, Token, Status, Order, Total, Issued, Served, Wait`), and **PDF** opens the print dialog with only the history page on it.
 
-## 9. Files
+## 9. Collections
+
+A fourth tab, **Collections**, is the day-book for money taken:
+
+- **Record UPI and cash**: pick the date, type the UPI amount and the cash amount, press **Save day**. Saving the same date again just updates it. The **Today** button jumps back to today and fills in what is already saved.
+- **Four totals** update as you save: today, this week (Monday to Sunday), this month, all time - plus a **UPI / Cash** split.
+- **Three collapsible sections**, each with its own chart and table:
+  - **By day** - the last 14 days, with a stacked bar per day (navy = UPI, green = cash) and a dashed total line, then a table you can delete rows from.
+  - **By week** - the same chart grouped Monday to Sunday.
+  - **By month** - grouped by calendar month.
+- Weekly and monthly totals are calculated from the day entries, so you only ever type the day once.
+
+Collections are independent of the queue: they are your record of takings, not a calculation from tokens.
+
+## 10. Files
 
 ```
 token-queue/
@@ -238,12 +253,15 @@ POST /api/admin/new-code
 POST /api/admin/subzi          {name}
 POST /api/admin/settings       {rotiLimit}
 POST /api/admin/pause          {paused}
+POST /api/admin/history/delete {day, numbers[]}
+POST /api/admin/collection     {day, upi, cash}
+POST /api/admin/collection/delete {day}
 POST /api/admin/next | close-day | start-day
 ```
 
 ---
 
-## 10. Known limits
+## 11. Known limits
 
 - **One token per phone per day** is enforced by a device id kept in the phone's browser storage, plus a server-side check that a device can only ever hold one token per business day. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
 - **The scan gate proves the customer opened the QR link, not that they are standing in the shop.** A customer can forward the scanned link to a friend, just as they could photograph the QR. What it does stop is anyone taking a token by simply knowing your website address. The friend's phone is still limited to one token of its own.
