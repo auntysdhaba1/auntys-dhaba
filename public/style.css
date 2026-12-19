@@ -1025,7 +1025,8 @@ body { min-height: 100vh; }
 }
 
 .entry-total b { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.entry-form .btn-serve { width: 100%; min-height: 46px; }
+.entry-actions { display: flex; gap: 8px; align-items: center; }
+.entry-form .btn-serve { flex: 1; min-height: 46px; }
 
 .register { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
 

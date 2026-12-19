@@ -224,9 +224,11 @@ The money side of the shop, in the same shape as a hisab book.
 
 - It reads the **Date**, **UPI** and **Cash** columns by their headings (any order, any capitalisation); if there is no heading row it assumes the first three columns.
 - Dates can be `01/11/2026`, `2026-11-01`, `1 Nov 2026` or a real Excel date cell. Amounts can be `4,800` or `₹4,800`.
+- Dates are read **exactly as they appear in Excel**. Earlier builds converted the cell to a global timestamp, which in India (UTC+5:30) pushed every date one day back - an entry for the 18th landed on the 17th. That is fixed: the day you see in the sheet is the day in the app.
 - **Several rows for the same date are added together** - a real day book often has many entries per day (morning/evening, UPI/cash lines); they are summed into that date, never dropped. The preview says so: "33 rows added up into 11 days".
 - Before anything is saved you get a preview: how many days were found, the date span, the UPI / cash / total, and how many rows were skipped and why (no readable date, or zero amount).
 - If the sheet has no UPI / Cash split and only one amount column (Total / Amount / Collection), that amount is recorded as **cash** and the preview warns you first.
+- **Delete this day** (next to Save collection) removes a day you imported by mistake, after a confirm.
 - Press **Import** and those days are written into the hisab book - the tracked table, the register, every chart and the benchmark rebuild from them, and the chart range widens to cover the imported dates. Importing a date that already exists replaces it.
 - The spreadsheet reader (SheetJS) is only downloaded when you press the button, so the page stays light.
 

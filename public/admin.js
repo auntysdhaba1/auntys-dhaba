@@ -1898,6 +1898,7 @@
     colEditing = day;
     $('colDate').value = day;
     var e = entryFor(day);
+    $('colDeleteDayBtn').className = 'btn btn-sm btn-ghost' + (e ? '' : ' hidden');
     $('colUpi').value = e ? e.upi : '';
     $('colCash').value = e ? e.cash : '';
     $('colEntryNote').textContent = e ? 'Editing ' + dayLabel(day) : 'New entry for ' + dayLabel(day);
@@ -2243,6 +2244,9 @@
       $('benchTo').value = benchTo;
     }
 
+    $('colDeleteDayBtn').className = 'btn btn-sm btn-ghost' +
+      (entryFor($('colDate').value) ? '' : ' hidden');
+
     renderTracked();
     renderSummaryCards();
     renderRegister();
@@ -2310,6 +2314,25 @@
   $('colUpi').addEventListener('input', paintEntryTotal);
   $('colCash').addEventListener('input', paintEntryTotal);
 
+  $('colDeleteDayBtn').addEventListener('click', function () {
+    var day = $('colDate').value;
+    if (!day) return;
+    askConfirm('Delete the collection for ' + dayLabel(day) + '?',
+      'That day is removed from the hisab book. This cannot be undone.',
+      'Delete', function () {
+        api('/api/admin/collection/delete', 'POST', { day: day }).then(function (res) {
+          if (res.body && res.body.ok) {
+            render(res.body);
+            $('colUpi').value = '';
+            $('colCash').value = '';
+            paintEntryTotal();
+            renderCollections();
+            colFlash('Deleted ' + dayLabel(day) + '.', true);
+          }
+        });
+      });
+  });
+
   $('colSaveBtn').addEventListener('click', function () {
     var day = $('colDate').value;
     if (!day) { colFlash('Pick the date first.'); return; }
@@ -2320,6 +2343,7 @@
       if (res.body && res.body.ok) {
         render(res.body);
         colEditing = day;
+        $('colDeleteDayBtn').className = 'btn btn-sm btn-ghost';
         renderCollections();
         colFlash('Saved ' + inr(upi + cash) + ' for ' + dayLabel(day) + '.', true);
       } else {
@@ -2486,11 +2510,37 @@
 
   function pad2(v) { return String(v).padStart(2, '0'); }
 
+  function ymdLocal(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function ymdUtc(d) {
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+
+  /**
+   * Excel hands us dates as Date objects. A date-only cell (18/12/2026) arrives
+   * either as local midnight or as UTC midnight, and converting it with
+   * toISOString() shifts it a day backwards for anyone east of UTC - that is why
+   * the 18th landed under the 17th. So: read the day in the same clock the value
+   * was built in.
+   */
+  function dateOnly(v) {
+    var isUtcMidnight = v.getUTCHours() === 0 && v.getUTCMinutes() === 0 && v.getUTCSeconds() === 0;
+    return isUtcMidnight ? ymdUtc(v) : ymdLocal(v);
+  }
+
   function parseDay(v) {
     if (v === null || v === undefined || v === '') return '';
-    if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+    if (v instanceof Date && !isNaN(v)) return dateOnly(v);
+    if (typeof v === 'string' && /^\d{5}(\.\d+)?$/.test(v.trim())) {
+      var serial = Number(v.trim());
+      if (serial > 20000 && serial < 60000) {
+        return ymdUtc(new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000));
+      }
+    }
     if (typeof v === 'number' && v > 20000 && v < 60000) {
-      return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10);
+      return ymdUtc(new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000));
     }
     var str = String(v).trim();
     var m = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
@@ -2509,7 +2559,7 @@
       }
     }
     var t = Date.parse(str);
-    if (!isNaN(t)) return new Date(t).toISOString().slice(0, 10);
+    if (!isNaN(t)) return dateOnly(new Date(t));
     return '';
   }
 
@@ -2642,7 +2692,9 @@
         try {
           var wb = XLSX.read(new Uint8Array(reader.result), { type: 'array', cellDates: true });
           var ws = wb.Sheets[wb.SheetNames[0]];
-          var matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+          /* raw:false gives the text as shown in Excel ("18/12/2026"), which cannot
+             drift by a day the way a Date object can when the timezone changes */
+          var matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: null, blankrows: false });
           showPreview(rowsFromSheet(matrix), file.name);
           colFlash('');
         } catch (err) {

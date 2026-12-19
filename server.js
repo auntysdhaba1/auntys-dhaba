@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.9.3';
-const BUILD_TIME = '21 Dec 2026, 4:05 pm IST';
+const APP_VERSION = 'v2.9.4';
+const BUILD_TIME = '20 Dec 2026, 10:30 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
