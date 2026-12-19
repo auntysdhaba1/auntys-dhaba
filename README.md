@@ -172,7 +172,7 @@ Two different things, on purpose:
 | Status dot | red | red |
 | Use it when | a rush, a stock-out, a 5-minute break | the day is over |
 
-There is a dedicated **Pause QR** button at the top right of the admin page, next to the Shop pill - one tap pauses, the same button turns green and reads **Resume QR**, one tap resumes. Nothing else to open, nothing else to press. (The same action is also inside the Shop pill dropdown.) The dot next to "Shop: Paused" turns red on the admin page and the customer's "Live" dot turns red too, with a card that says ordering is paused and their token is safe. Their page recovers on its own within a few seconds of you pressing **Resume QR** - no rescan, no refresh. Serving, skipping and cancelling still work while paused, and opening or closing the day clears any pause.
+There is a dedicated **Pause QR** button at the top right of the admin page, next to the Shop pill - one tap pauses, the same button turns green and reads **Resume QR**, one tap resumes. Nothing else to open, nothing else to press. (The same action is also inside the Shop pill dropdown.) The dot next to "Shop: Paused" turns red on the admin page and the customer's "Live" dot turns red too. While paused the customer's page shows **only** one card - **"Currently Not Accepting Orders"**. The Now Serving number, the menu, the token card and the action button are all hidden until you resume, and then they come back exactly as they were (the customer keeps the token they already had). Their page recovers on its own within a few seconds of you pressing **Resume QR** - no rescan, no refresh. Serving, skipping and cancelling still work while paused, and opening or closing the day clears any pause.
 
 ### Alerts, green tokens and the PIN
 
