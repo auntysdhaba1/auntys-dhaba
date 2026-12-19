@@ -336,69 +336,171 @@
     <p class="admin-note" id="histNote">A day is filed when you press Close day. Today is shown live.</p>
   </div>
 
-  <!-- ================= collections ================= -->
-  <div id="collectionPanel" class="hidden">
+  <!-- ================= collections / hisab book ================= -->
+  <div id="collectionPanel" class="hidden hisab">
 
     <div class="hist-head">
-      <div class="hist-title"><span class="avatar avatar-sm">A</span> Collections</div>
+      <div class="hist-title"><span class="avatar avatar-sm avatar-green">A</span> Daily Hisab Book</div>
       <div class="hist-actions">
-        <button class="btn btn-sm btn-navy" id="colTodayBtn" type="button">Today</button>
+        <button class="btn btn-sm btn-outline" id="colPdfBtn" type="button">PDF</button>
+        <button class="btn btn-sm btn-outline" id="colCsvBtn" type="button">CSV</button>
+        <button class="btn btn-sm btn-ghost" id="colQueueBtn" type="button">Live queue</button>
       </div>
     </div>
 
     <section class="card">
       <div class="queue-head">
-        <div class="label">Record UPI and cash</div>
-        <div class="queue-count" id="colSaved">Not saved yet</div>
+        <div class="label">Tracked token payments</div>
+        <div class="queue-count">Payment date</div>
       </div>
-      <div class="col-form">
-        <label class="col-field"><span>Date</span><input type="date" id="colDate"></label>
-        <label class="col-field"><span>UPI</span><input type="number" id="colUpi" min="0" step="1" placeholder="0"></label>
-        <label class="col-field"><span>Cash</span><input type="number" id="colCash" min="0" step="1" placeholder="0"></label>
-        <button class="btn btn-navy" id="colSaveBtn" type="button">Save day</button>
+      <div class="tracked-top">
+        <div class="tracked-stat">
+          <span class="label">UPI received</span>
+          <b id="tkUpi">&#8377;0</b>
+          <small id="tkUpiNote">All tracked tokens</small>
+        </div>
+        <div class="tracked-stat">
+          <span class="label">Cash received</span>
+          <b id="tkCash">&#8377;0</b>
+          <small id="tkCashNote">Not tracked - &#8377;0</small>
+        </div>
       </div>
-      <div class="alert" id="colAlert"></div>
+      <div class="tracked-table" id="trackedTable"></div>
     </section>
 
-    <div class="kpi-strip">
-      <div class="kpi"><span class="label">Today</span><b id="colKToday">&#8377;0</b></div>
-      <div class="kpi"><span class="label">This week</span><b id="colKWeek">&#8377;0</b></div>
-      <div class="kpi"><span class="label">This month</span><b id="colKMonth">&#8377;0</b></div>
-      <div class="kpi"><span class="label">All time</span><b id="colKAll">&#8377;0</b></div>
-      <div class="kpi"><span class="label">UPI / Cash</span><b id="colKSplit">0 / 0</b></div>
+    <div class="three-cards">
+      <div class="kpi"><span class="label">Today's total</span><b id="colKToday">&#8377;0</b><small id="colKTodaySub">UPI &#8377;0 &middot; Cash &#8377;0</small></div>
+      <div class="kpi"><span class="label">This week</span><b id="colKWeek">&#8377;0</b><small id="colKWeekSub">-</small></div>
+      <div class="kpi"><span class="label">This month</span><b id="colKMonth">&#8377;0</b><small id="colKMonthSub">-</small></div>
     </div>
 
-    <section class="card collapsible" id="colDaySection">
-      <button class="graph-head" data-toggle="colDayBody" type="button">
-        <span>By day</span><span class="chev">&#9662;</span>
+    <div class="entry-grid">
+      <section class="card">
+        <div class="queue-head">
+          <div class="label">Daily entry</div>
+          <div class="queue-count" id="colEntryNote">One entry per day</div>
+        </div>
+        <div class="entry-form">
+          <div class="entry-row">
+            <label class="col-field"><span>Date</span><input type="date" id="colDate"></label>
+            <button class="btn btn-sm btn-outline" id="colTodayBtn" type="button">Set to today</button>
+          </div>
+          <div class="entry-row two">
+            <label class="col-field"><span>UPI received (&#8377;)</span><input type="number" id="colUpi" min="0" step="1" placeholder="0"></label>
+            <label class="col-field"><span>Cash received (&#8377;)</span><input type="number" id="colCash" min="0" step="1" placeholder="0"></label>
+          </div>
+          <div class="entry-total"><span>Total</span><b id="colEntryTotal">&#8377;0</b></div>
+          <button class="btn btn-serve" id="colSaveBtn" type="button">Save collection</button>
+          <div class="alert" id="colAlert"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="queue-head">
+          <div class="label">Daily Hisab Register</div>
+          <div class="queue-count">Tap any day to view / edit</div>
+        </div>
+        <div class="register" id="colRegister"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <button class="graph-head" id="colAnalyticsHead" type="button">
+        <span>Detailed Charts &amp; Analytics</span>
+        <span class="chev" id="colAnalyticsChev">&#9662;</span>
       </button>
-      <div id="colDayBody">
-        <div class="chart" id="colDayChart"><div class="empty-chart">No collections yet.</div></div>
-        <div id="colDayList"></div>
+      <div id="colAnalyticsBody">
+        <div class="analytics-controls">
+          <label class="col-field"><span>From</span><input type="date" id="colFrom"></label>
+          <label class="col-field"><span>To</span><input type="date" id="colTo"></label>
+          <div class="chips-row" id="colRangeChips">
+            <button class="chip" data-r="week" type="button">Week</button>
+            <button class="chip on" data-r="month" type="button">Month</button>
+            <button class="chip" data-r="year" type="button">Year</button>
+          </div>
+          <div class="chips-row" id="colModeChips">
+            <button class="chip on" data-m="both" type="button">Both</button>
+            <button class="chip" data-m="upi" type="button">UPI</button>
+            <button class="chip" data-m="cash" type="button">Cash</button>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="colResetBtn" type="button">Reset</button>
+        </div>
+
+        <div class="kpi-strip five">
+          <div class="kpi"><span class="label">UPI received</span><b id="aUpi">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Cash received</span><b id="aCash">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Avg / day</span><b id="aAvgDay">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Avg / active day</span><b id="aAvgActive">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Total</span><b id="aTotal">&#8377;0</b></div>
+        </div>
+
+        <div class="analytics-grid">
+          <div class="graph-box span2">
+            <div class="graph-head2"><span>Daily collection trend</span><b id="aTrendTotal"></b></div>
+            <div class="chips-row mini" id="colTrendChips">
+              <button class="chip" data-t="week" type="button">Week</button>
+              <button class="chip on" data-t="month" type="button">Month</button>
+              <button class="chip" data-t="year" type="button">Year</button>
+            </div>
+            <div class="chart" id="colTrendChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Payment mix</span></div>
+            <div class="donut-wrap" id="colMixChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Average by weekday</span></div>
+            <div class="chart" id="colWeekdayChart"></div>
+          </div>
+
+          <div class="graph-box span2">
+            <div class="graph-head2">
+              <span>UPI vs Cash by day</span>
+              <div class="legend"><span><i class="lg upi"></i>UPI</span><span><i class="lg cash"></i>Cash</span></div>
+            </div>
+            <div class="chart" id="colStackChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Trend with 7-day average</span></div>
+            <div class="chart" id="colAvgChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Month pace</span><b id="colPaceBadge"></b></div>
+            <div class="chart" id="colPaceChart"></div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="card collapsible" id="colWeekSection">
-      <button class="graph-head" data-toggle="colWeekBody" type="button">
-        <span>By week</span><span class="chev">&#9662;</span>
-      </button>
-      <div id="colWeekBody">
-        <div class="chart" id="colWeekChart"><div class="empty-chart">No collections yet.</div></div>
-        <div id="colWeekList"></div>
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Daily target benchmark</div>
+        <div class="queue-count" id="colTargetNote"></div>
       </div>
+      <p class="bench-note" id="colBenchNote">Every day in the range, measured against the target.</p>
+      <div class="analytics-controls">
+        <div class="chips-row" id="colTargetChips">
+          <button class="chip" data-target="8000" type="button">&#8377;8,000</button>
+          <button class="chip on" data-target="9000" type="button">&#8377;9,000</button>
+          <button class="chip" data-target="10000" type="button">&#8377;10,000</button>
+        </div>
+        <label class="col-field small"><span>Custom</span><input type="number" id="colTargetInput" min="0" step="100" placeholder="target"></label>
+        <div class="chips-row" id="colTargetModeChips">
+          <button class="chip on" data-tm="both" type="button">Both</button>
+          <button class="chip" data-tm="upi" type="button">UPI</button>
+          <button class="chip" data-tm="cash" type="button">Cash</button>
+          <button class="chip" data-tm="tokens" type="button">Total tokens</button>
+        </div>
+      </div>
+      <div id="colBenchTable"></div>
+      <button class="btn btn-sm btn-ghost bench-more hidden" id="colBenchMore" type="button">Show all rows</button>
     </section>
 
-    <section class="card collapsible" id="colMonthSection">
-      <button class="graph-head" data-toggle="colMonthBody" type="button">
-        <span>By month</span><span class="chev">&#9662;</span>
-      </button>
-      <div id="colMonthBody">
-        <div class="chart" id="colMonthChart"><div class="empty-chart">No collections yet.</div></div>
-        <div id="colMonthList"></div>
-      </div>
-    </section>
-
-    <p class="admin-note">Enter what you took in UPI and in cash at the end of each day. Weekly and monthly totals build themselves from these day entries.</p>
+    <p class="admin-note">Type what you took in UPI and in cash at the end of each day. Every chart below is built from these day entries.</p>
   </div>
 
   <div class="footer" id="stamp">Aunty's Dhaba</div>
@@ -433,6 +535,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=15"></script>
+<script src="/admin.js?v=17"></script>
 </body>
 </html>

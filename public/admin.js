@@ -866,6 +866,126 @@
 
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+  function niceMax(v) {
+    if (!v || v <= 0) return 4;
+    var exp = Math.floor(Math.log(v) / Math.LN10);
+    var base = Math.pow(10, exp);
+    var f = v / base;
+    var nice = f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 2.5 ? 2.5 : (f <= 5 ? 5 : 10)));
+    return nice * base;
+  }
+
+  function tickLabel(v) {
+    if (v >= 100000) return Math.round(v / 1000) + 'k';
+    if (v >= 1000) return (Math.round(v / 100) / 10) + 'k';
+    return String(Math.round(v));
+  }
+
+  /**
+   * buckets: [{ key, total, parts: {served: 3, ...} }]
+   * opts: { box, stack: [[key, colour], ...], labelFn, showLine, money }
+   */
+  function drawBarChart(opts) {
+    var box = $(opts.box);
+    box.textContent = '';
+    var buckets = opts.buckets || [];
+    var anyBar = buckets.some(function (b) { return Number(b.total) > 0; });
+    if (!buckets.length || !anyBar) {
+      emptyChart(box, opts.empty || 'No data in this range.');
+      return;
+    }
+
+    var W = 640, H = 260, L = 46, R = 12, T = 18, B = 46;
+    var iw = W - L - R, ih = H - T - B;
+    var top = Math.max.apply(null, buckets.map(function (b) { return b.total; })) || 1;
+    var steps = 5;
+    var stepVal = niceMax(top / steps);      // round step, so every tick reads cleanly
+    var max = stepVal * steps;
+    var slot = iw / buckets.length;
+    var barW = Math.max(10, Math.min(40, slot * 0.52));
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+
+    /* horizontal grid + y labels */
+    for (var i = 0; i <= steps; i++) {
+      var val = stepVal * i;
+      var y = T + ih - (ih * i) / steps;
+      svg.appendChild(svgEl('line', {
+        x1: L, y1: y, x2: W - R, y2: y,
+        stroke: i === 0 ? '#dbe2ea' : '#eef1f5',
+        'stroke-width': 1
+      }));
+      var lab = svgEl('text', {
+        x: L - 10, y: y + 4, 'text-anchor': 'end',
+        'font-size': 11, fill: '#98a2b3'
+      });
+      lab.textContent = opts.money ? '\u20b9' + tickLabel(val) : tickLabel(val);
+      svg.appendChild(lab);
+    }
+
+    var tops = [];
+    buckets.forEach(function (b, idx) {
+      var cx = L + slot * idx + slot / 2;
+      var bottom = T + ih;
+      (opts.stack || []).forEach(function (part) {
+        var v = (b.parts && b.parts[part[0]]) || 0;
+        if (!v) return;
+        var h = (v / max) * ih;
+        bottom -= h;
+        svg.appendChild(svgEl('rect', {
+          x: cx - barW / 2, y: bottom, width: barW, height: h,
+          fill: part[1], rx: 3
+        }));
+      });
+      tops.push([cx, T + ih - (b.total / max) * ih]);
+
+      /* value on top when there is room */
+      if (buckets.length <= 8 && b.total > 0) {
+        var vt = svgEl('text', {
+          x: cx, y: T + ih - (b.total / max) * ih - 7,
+          'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#48566b'
+        });
+        vt.textContent = opts.money ? money(b.total) : b.total;
+        svg.appendChild(vt);
+      }
+
+      /* hover tooltip */
+      var tip = svgEl('title', {});
+      tip.textContent = opts.labelFn(b.key) + ': ' +
+        (opts.stack || []).map(function (part) {
+          var v = (b.parts && b.parts[part[0]]) || 0;
+          return part[2] + ' ' + (opts.money ? money(v) : v);
+        }).join(', ');
+      var hit = svgEl('rect', {
+        x: cx - slot / 2, y: T, width: slot, height: ih, fill: 'transparent'
+      });
+      hit.appendChild(tip);
+      svg.appendChild(hit);
+
+      /* x label, thinned from the right so the newest always shows */
+      var step = Math.max(1, Math.ceil(buckets.length / 8));
+      if ((buckets.length - 1 - idx) % step === 0) {
+        var lb = svgEl('text', {
+          x: cx, y: H - 18, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#7c8798'
+        });
+        lb.textContent = opts.labelFn(b.key);
+        svg.appendChild(lb);
+      }
+    });
+
+    if (opts.showLine !== false) {
+      var d = tops.map(function (pt, i) { return (i ? 'L' : 'M') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1); }).join(' ');
+      svg.appendChild(svgEl('path', {
+        d: d, fill: 'none', stroke: '#e0913c', 'stroke-width': 1.8,
+        'stroke-dasharray': '5 4', 'stroke-linejoin': 'round'
+      }));
+      tops.forEach(function (pt) {
+        svg.appendChild(svgEl('circle', { cx: pt[0], cy: pt[1], r: 3, fill: '#fff', stroke: '#e0913c', 'stroke-width': 1.8 }));
+      });
+    }
+
+    box.appendChild(svg);
+  }
+
   function shortDate(dayStr) {
     var p = String(dayStr).split('-');
     return Number(p[2]) + ' ' + (MONTHS[Number(p[1]) - 1] || '');
@@ -956,75 +1076,22 @@
   /* ---------- drawing ---------- */
 
   function drawStatusChart(list) {
-    var box = $('statusChart');
-    box.textContent = '';
     var byDay = {};
     list.forEach(function (t) {
-      if (!byDay[t.day]) byDay[t.day] = { day: t.day, served: 0, skipped: 0, cancelled: 0, waiting: 0, total: 0 };
+      if (!byDay[t.day]) byDay[t.day] = { key: t.day, total: 0, parts: { served: 0, waiting: 0, skipped: 0, cancelled: 0 } };
       var st = (t.status === 'serving' || t.status === 'waiting') ? 'waiting' : t.status;
-      byDay[t.day][st] = (byDay[t.day][st] || 0) + 1;
+      byDay[t.day].parts[st] = (byDay[t.day].parts[st] || 0) + 1;
       byDay[t.day].total++;
     });
-    var days = Object.keys(byDay).sort();
-    if (!days.length) {
-      emptyChart(box, 'No tokens in this range.');
-      $('gTokensTotal').textContent = '0 total';
-      return;
-    }
+    var buckets = Object.keys(byDay).sort().map(function (k) { return byDay[k]; });
     $('gTokensTotal').textContent = list.length + ' total';
-
-    var W = 460, H = 230, L = 34, R = 10, T = 14, B = 34;
-    var iw = W - L - R, ih = H - T - B;
-    var max = Math.max.apply(null, days.map(function (d) { return byDay[d].total; })) || 1;
-    max = Math.max(max, 4);
-    var slot = iw / days.length;
-    var barW = Math.max(8, Math.min(34, slot * 0.5));
-
-    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
-
-    // y grid + labels
-    var steps = 4;
-    for (var i = 0; i <= steps; i++) {
-      var val = Math.round((max / steps) * i);
-      var y = T + ih - (ih * i) / steps;
-      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#eef1f5', 'stroke-width': 1 }));
-      var lab = svgEl('text', { x: L - 8, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: '#98a2b3' });
-      lab.textContent = val;
-      svg.appendChild(lab);
-    }
-
-    var totals = [];
-    days.forEach(function (d, idx) {
-      var b = byDay[d];
-      var cx = L + slot * idx + slot / 2;
-      var bottom = T + ih;
-      var parts = [['served', '#2f8f5b'], ['waiting', '#9fb6cf'], ['skipped', '#e0a13c'], ['cancelled', '#c0392b']];
-      parts.forEach(function (p) {
-        var n = b[p[0]] || 0;
-        if (!n) return;
-        var h = (n / max) * ih;
-        bottom -= h;
-        svg.appendChild(svgEl('rect', {
-          x: cx - barW / 2, y: bottom, width: barW, height: h,
-          fill: p[1], rx: 2
-        }));
-      });
-      totals.push([cx, T + ih - (b.total / max) * ih]);
-      var step = Math.max(1, Math.ceil(days.length / 8));
-      if ((days.length - 1 - idx) % step === 0) {
-        var lb = svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
-        lb.textContent = shortDate(d);
-        svg.appendChild(lb);
-      }
+    drawBarChart({
+      box: 'statusChart',
+      buckets: buckets,
+      stack: [['served', '#2f8f5b', 'served'], ['waiting', '#9fb6cf', 'waiting'], ['skipped', '#e0a13c', 'skipped'], ['cancelled', '#c0392b', 'cancelled']],
+      labelFn: shortDate,
+      empty: 'No tokens in this range.'
     });
-
-    var d2 = totals.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
-    svg.appendChild(svgEl('path', { d: d2, fill: 'none', stroke: '#3d5a80', 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
-    totals.forEach(function (p) {
-      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#3d5a80' }));
-    });
-
-    box.appendChild(svg);
   }
 
   function drawCollections() {
@@ -1382,15 +1449,20 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* collections tab                                                     */
+  /* collections - Daily Hisab Book                                      */
   /* ------------------------------------------------------------------ */
+
+  var colMode = 'both';        // both | upi | cash
+  var colPreset = 'month';     // week | month | year
+  var trendPreset = 'month';   // week | month | year
+  var colFrom = '';
+  var colTo = '';
+  var colTarget = 9000;
+  var colTargetMode = 'both';
+  var colEditing = '';
 
   function colEntries() {
     return (lastState && lastState.collections) || [];
-  }
-
-  function colToday() {
-    return istToday();
   }
 
   function mondayOf(day) {
@@ -1399,123 +1471,684 @@
     return new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
   }
 
-  function colSum(list) {
-    return list.reduce(function (n, c) { return n + c.upi + c.cash; }, 0);
+  function inr(n) {
+    var v = Number(n) || 0;
+    return '\u20b9' + v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
   }
 
-  function groupCollections(keyFn) {
-    var map = {};
-    colEntries().forEach(function (c) {
-      var k = keyFn(c.day);
-      if (!map[k]) map[k] = { key: k, upi: 0, cash: 0 };
-      map[k].upi += c.upi;
-      map[k].cash += c.cash;
-    });
-    return Object.keys(map).sort().map(function (k) {
-      var b = map[k];
-      b.total = b.upi + b.cash;
-      return b;
-    });
+  function dayAdd(day, delta) {
+    var d = new Date(day + 'T00:00:00Z');
+    return new Date(d.getTime() + delta * 86400000).toISOString().slice(0, 10);
   }
 
-  function drawColChart(boxId, buckets, labelFn) {
+  function dayDiff(a, b) {
+    return Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+  }
+
+  function weekdayName(day) {
+    return new Date(day + 'T00:00:00Z').toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'short' });
+  }
+
+  function monthLabel(key) {
+    var p = key.split('-');
+    return MONTHS[Number(p[1]) - 1] + " '" + p[0].slice(2);
+  }
+
+  function entryFor(day) {
+    return colEntries().filter(function (c) { return c.day === day; })[0] || null;
+  }
+
+  function valueOf(entry, mode) {
+    if (!entry) return 0;
+    if (mode === 'upi') return entry.upi;
+    if (mode === 'cash') return entry.cash;
+    return entry.upi + entry.cash;
+  }
+
+  /** one row per day for the range, with collections and token counts */
+  function dailySeries(from, to) {
+    var out = [];
+    if (!from || !to || from > to) return out;
+    var rowsByDay = {};
+    (histRows || []).forEach(function (r) { rowsByDay[r.day] = r; });
+    var total = Math.min(400, dayDiff(from, to) + 1);
+    for (var i = 0; i < total; i++) {
+      var day = dayAdd(from, i);
+      var e = entryFor(day);
+      var r = rowsByDay[day];
+      out.push({
+        day: day,
+        upi: e ? e.upi : 0,
+        cash: e ? e.cash : 0,
+        total: e ? e.upi + e.cash : 0,
+        tokens: r ? r.total : 0,
+        served: r ? (r.byStatus ? r.byStatus.served : 0) : 0
+      });
+    }
+    return out;
+  }
+
+  function seriesValue(row, mode) {
+    if (mode === 'upi') return row.upi;
+    if (mode === 'cash') return row.cash;
+    if (mode === 'tokens') return row.tokens;
+    return row.total;
+  }
+
+  /* ---------- chart: one or more lines, optional area fill ---------- */
+
+  function lineChart(boxId, opts) {
     var box = $(boxId);
     box.textContent = '';
-    if (!buckets.length) {
-      emptyChart(box, 'No collections yet.');
+    var labels = opts.labels || [];
+    var series = (opts.series || []).filter(function (x) { return x.values && x.values.length; });
+    var hasData = series.some(function (sr) {
+      return sr.values.some(function (v) { return Number(v) > 0; });
+    });
+    if (!labels.length || !series.length || !hasData) {
+      emptyChart(box, opts.empty || 'No data in this range.');
       return;
     }
-    var W = 460, H = 210, L = 40, R = 10, T = 14, B = 32;
+
+    var W = 640, H = 240, L = 58, R = 14, T = 18, B = 38;
     var iw = W - L - R, ih = H - T - B;
-    var max = Math.max.apply(null, buckets.map(function (b) { return b.total; })) || 1;
-    var slot = iw / buckets.length;
-    var barW = Math.max(8, Math.min(34, slot * 0.5));
+    var top = 0;
+    series.forEach(function (sr) {
+      sr.values.forEach(function (v) { if (v > top) top = v; });
+    });
+    var steps = 4;
+    var stepVal = niceMax((top || 1) / steps);
+    var max = stepVal * steps;
 
     var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
-    for (var i = 0; i <= 4; i++) {
-      var y = T + ih - (ih * i) / 4;
-      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#eef1f5', 'stroke-width': 1 }));
-      var lab = svgEl('text', { x: L - 8, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: '#98a2b3' });
-      lab.textContent = Math.round((max / 4) * i);
+
+    var defs = svgEl('defs', {});
+    var grad = svgEl('linearGradient', { id: boxId + '-fill', x1: '0', y1: '0', x2: '0', y2: '1' });
+    var g1 = svgEl('stop', { offset: '0%', 'stop-color': '#2f8f5b', 'stop-opacity': '0.28' });
+    var g2 = svgEl('stop', { offset: '100%', 'stop-color': '#2f8f5b', 'stop-opacity': '0.02' });
+    grad.appendChild(g1);
+    grad.appendChild(g2);
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+
+    for (var i = 0; i <= steps; i++) {
+      var y = T + ih - (ih * i) / steps;
+      svg.appendChild(svgEl('line', {
+        x1: L, y1: y, x2: W - R, y2: y,
+        stroke: i === 0 ? '#dbe2ea' : '#eef1f5', 'stroke-width': 1
+      }));
+      var lab = svgEl('text', { x: L - 10, y: y + 4, 'text-anchor': 'end', 'font-size': 10.5, fill: '#98a2b3' });
+      lab.textContent = opts.money === false ? tickLabel(stepVal * i) : '\u20b9' + tickLabel(stepVal * i);
       svg.appendChild(lab);
     }
 
-    var tops = [];
-    buckets.forEach(function (b, idx) {
-      var cx = L + slot * idx + slot / 2;
-      var bottom = T + ih;
-      [['upi', '#3d5a80'], ['cash', '#2f8f5b']].forEach(function (p) {
-        var v = b[p[0]];
-        if (!v) return;
-        var h = (v / max) * ih;
-        bottom -= h;
-        svg.appendChild(svgEl('rect', { x: cx - barW / 2, y: bottom, width: barW, height: h, fill: p[1], rx: 2 }));
-      });
-      tops.push([cx, T + ih - (b.total / max) * ih]);
-      var step = Math.max(1, Math.ceil(buckets.length / 8));
-      if ((buckets.length - 1 - idx) % step === 0) {
-        var lb = svgEl('text', { x: cx, y: H - 11, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
-        lb.textContent = labelFn(b.key);
-        svg.appendChild(lb);
+    var n = labels.length;
+    var stepX = n > 1 ? iw / (n - 1) : 0;
+
+    function smoothPath(pts) {
+      if (!pts.length) return '';
+      if (pts.length < 3) {
+        return pts.map(function (pt, i) { return (i ? 'L' : 'M') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1); }).join(' ');
+      }
+      var d = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+      var t = 0.18;
+      for (var i = 0; i < pts.length - 1; i++) {
+        var p0 = pts[i - 1] || pts[i];
+        var p1 = pts[i];
+        var p2 = pts[i + 1];
+        var p3 = pts[i + 2] || p2;
+        var c1x = p1[0] + (p2[0] - p0[0]) * t;
+        var c1y = p1[1] + (p2[1] - p0[1]) * t;
+        var c2x = p2[0] - (p3[0] - p1[0]) * t;
+        var c2y = p2[1] - (p3[1] - p1[1]) * t;
+        d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ', ' +
+             c2x.toFixed(1) + ' ' + c2y.toFixed(1) + ', ' +
+             p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+      }
+      return d;
+    }
+    var xAt = function (idx) { return L + stepX * idx; };
+    var yAt = function (v) { return T + ih - (v / max) * ih; };
+
+    series.forEach(function (sr) {
+      var pts = sr.values.map(function (v, idx) { return [xAt(idx), yAt(v)]; });
+      var d = sr.smooth === false
+        ? pts.map(function (pt, idx) { return (idx ? 'L' : 'M') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1); }).join(' ')
+        : smoothPath(pts);
+      if (sr.fill) {
+        var area = d + ' L ' + xAt(n - 1).toFixed(1) + ' ' + (T + ih) + ' L ' + xAt(0).toFixed(1) + ' ' + (T + ih) + ' Z';
+        svg.appendChild(svgEl('path', { d: area, fill: 'url(#' + boxId + '-fill)', stroke: 'none' }));
+      }
+      svg.appendChild(svgEl('path', {
+        d: d, fill: 'none', stroke: sr.color || '#2f8f5b',
+        'stroke-width': sr.width || 2,
+        'stroke-dasharray': sr.dashed ? '5 4' : 'none',
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+      }));
+      if (sr.dots !== false) {
+        pts.forEach(function (pt, idx) {
+          var c = svgEl('circle', { cx: pt[0], cy: pt[1], r: n > 40 ? 1.6 : 2.6, fill: '#fff', stroke: sr.color || '#2f8f5b', 'stroke-width': 1.6 });
+          var tip = svgEl('title', {});
+          tip.textContent = labels[idx] + ': ' + (opts.money === false ? sr.values[idx] : inr(sr.values[idx]));
+          c.appendChild(tip);
+          svg.appendChild(c);
+        });
       }
     });
 
-    var d = tops.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
-    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#e0913c', 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
-    tops.forEach(function (p) { svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#e0913c' })); });
+    if (opts.markPeak && series.length) {
+      var main = series[0];
+      var peakIdx = 0;
+      main.values.forEach(function (v, i) { if (v > main.values[peakIdx]) peakIdx = i; });
+      var peakVal = main.values[peakIdx];
+      if (peakVal > 0) {
+        var px = xAt(peakIdx);
+        var py = yAt(peakVal);
+        svg.appendChild(svgEl('circle', { cx: px, cy: py, r: 5.5, fill: '#2f8f5b', stroke: '#fff', 'stroke-width': 2 }));
+        var capX = Math.min(W - R - 6, Math.max(L + 6, px));
+        var capAnchor = px > W - 110 ? 'end' : (px < L + 70 ? 'start' : 'middle');
+        var cap = svgEl('text', {
+          x: capAnchor === 'end' ? W - R - 6 : (capAnchor === 'start' ? L + 6 : capX),
+          y: Math.max(T + 10, py - 12),
+          'text-anchor': capAnchor, 'font-size': 10.5, 'font-weight': 800, fill: '#1f7a4d'
+        });
+        cap.textContent = 'Highest ' + (opts.money === false ? peakVal : inr(peakVal));
+        svg.appendChild(cap);
+      }
+    }
+
+    var labelStep = Math.max(1, Math.ceil(n / 9));
+    labels.forEach(function (lb, idx) {
+      if ((n - 1 - idx) % labelStep !== 0) return;
+      var t = svgEl('text', { x: xAt(idx), y: H - 14, 'text-anchor': 'middle', 'font-size': 10, fill: '#7c8798' });
+      t.textContent = lb;
+      svg.appendChild(t);
+    });
 
     box.appendChild(svg);
   }
 
-  function drawColList(boxId, buckets, labelFn, withDelete) {
+  /* ---------- chart: weekday bars ---------- */
+
+  function weekdayBars(boxId, buckets) {
     var box = $(boxId);
     box.textContent = '';
-    if (!buckets.length) return;
+    if (!buckets.length || buckets.every(function (b) { return !b.value; })) {
+      emptyChart(box, 'No collections yet.');
+      return;
+    }
+    var W = 640, H = 220, L = 52, R = 12, T = 22, B = 34;
+    var iw = W - L - R, ih = H - T - B;
+    var steps = 4;
+    var stepVal = niceMax((Math.max.apply(null, buckets.map(function (b) { return b.value; })) || 1) / steps);
+    var max = stepVal * steps;
+    var slot = iw / buckets.length;
+    var barW = Math.min(46, slot * 0.5);
+
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+    for (var i = 0; i <= steps; i++) {
+      var y = T + ih - (ih * i) / steps;
+      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: i === 0 ? '#dbe2ea' : '#eef1f5', 'stroke-width': 1 }));
+      var lab = svgEl('text', { x: L - 10, y: y + 4, 'text-anchor': 'end', 'font-size': 10.5, fill: '#98a2b3' });
+      lab.textContent = '\u20b9' + tickLabel(stepVal * i);
+      svg.appendChild(lab);
+    }
+
+    buckets.forEach(function (b, idx) {
+      var cx = L + slot * idx + slot / 2;
+      var h = (b.value / max) * ih;
+      var y = T + ih - h;
+      var rect = svgEl('rect', { x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.value ? 2 : 0), fill: '#3d5a80', rx: 3 });
+      var tip = svgEl('title', {});
+      tip.textContent = b.key + ': ' + inr(b.value);
+      rect.appendChild(tip);
+      svg.appendChild(rect);
+      if (b.value) {
+        var vt = svgEl('text', { x: cx, y: y - 6, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700, fill: '#48566b' });
+        vt.textContent = tickLabel(b.value);
+        svg.appendChild(vt);
+      }
+      var lb = svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 10, fill: '#7c8798' });
+      lb.textContent = b.key;
+      svg.appendChild(lb);
+    });
+
+    box.appendChild(svg);
+  }
+
+  /* ---------- chart: payment mix donut ---------- */
+
+  function mixDonut(upi, cash) {
+    var wrap = $('colMixChart');
+    wrap.textContent = '';
+    var total = upi + cash;
+    if (!total) {
+      emptyChart(wrap, 'No collections yet.');
+      return;
+    }
+    var parts = [
+      { k: 'UPI', v: upi, c: '#2f8f5b' },
+      { k: 'Cash', v: cash, c: '#3d5a80' }
+    ].filter(function (p) { return p.v > 0; });
+
+    var R = 56, C = 2 * Math.PI * R;
+    var svg = svgEl('svg', { viewBox: '0 0 150 150' });
+    var off = 0;
+    parts.forEach(function (p) {
+      var frac = p.v / total;
+      svg.appendChild(svgEl('circle', {
+        cx: 75, cy: 75, r: R, fill: 'none', stroke: p.c, 'stroke-width': 22,
+        'stroke-dasharray': (frac * C).toFixed(2) + ' ' + C.toFixed(2),
+        'stroke-dashoffset': (-off).toFixed(2),
+        transform: 'rotate(-90 75 75)'
+      }));
+      off += frac * C;
+    });
+    var t1 = svgEl('text', { x: 75, y: 74, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 800, fill: '#1f2a37' });
+    t1.textContent = tickLabel(total);
+    var t2 = svgEl('text', { x: 75, y: 90, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7c8798' });
+    t2.textContent = 'TOTAL';
+    svg.appendChild(t1);
+    svg.appendChild(t2);
+    wrap.appendChild(svg);
+
+    var legend = document.createElement('div');
+    legend.className = 'donut-legend';
+    parts.forEach(function (p) {
+      var row = document.createElement('div');
+      var i = document.createElement('i');
+      i.style.background = p.c;
+      var s = document.createElement('span');
+      s.textContent = p.k;
+      var b = document.createElement('b');
+      b.textContent = Math.round((p.v / total) * 100) + '%';
+      row.appendChild(i); row.appendChild(s); row.appendChild(b);
+      legend.appendChild(row);
+    });
+    wrap.appendChild(legend);
+  }
+
+  /* ---------- sections ---------- */
+
+  function renderTracked() {
+    var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? 1 : -1; });
+    var upi = entries.reduce(function (n, c) { return n + c.upi; }, 0);
+    var cash = entries.reduce(function (n, c) { return n + c.cash; }, 0);
+    $('tkUpi').textContent = inr(upi);
+    $('tkCash').textContent = inr(cash);
+    $('tkUpiNote').textContent = entries.length + ' day' + (entries.length === 1 ? '' : 's') + ' tracked';
+    $('tkCashNote').textContent = 'Not tracked \u00b7 ' + inr(0);
+
+    var box = $('trackedTable');
+    box.textContent = '';
+    if (!entries.length) {
+      emptyChart(box, 'No collections recorded yet. Add the first day on the left.');
+      return;
+    }
+    var rowsByDay = {};
+    (histRows || []).forEach(function (r) { rowsByDay[r.day] = r; });
     var table = document.createElement('table');
     table.className = 'hist-table col-table';
     var head = document.createElement('tr');
-    ['Period', 'UPI', 'Cash', 'Total'].concat(withDelete ? [''] : []).forEach(function (h) {
+    ['Date', 'UPI', 'Cash', 'Tokens'].forEach(function (h) {
       var th = document.createElement('th');
       th.textContent = h;
       head.appendChild(th);
     });
     table.appendChild(head);
-
-    buckets.slice().reverse().forEach(function (b) {
+    entries.slice(0, 60).forEach(function (c) {
       var tr = document.createElement('tr');
-      var c1 = document.createElement('td');
-      c1.textContent = labelFn(b.key);
-      var c2 = document.createElement('td');
-      c2.textContent = money(b.upi);
-      var c3 = document.createElement('td');
-      c3.textContent = money(b.cash);
-      var c4 = document.createElement('td');
-      c4.textContent = money(b.total);
-      c4.className = 'strong';
-      [c1, c2, c3, c4].forEach(function (c) { tr.appendChild(c); });
-
-      if (withDelete) {
-        var c5 = document.createElement('td');
-        c5.className = 'del-cell';
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'row-del';
-        del.innerHTML = '&times;';
-        del.title = 'Remove ' + b.key;
-        del.addEventListener('click', function () {
-          askConfirm('Remove the collection for ' + labelFn(b.key) + '?', 'The day entry is deleted.', 'Remove', function () {
-            api('/api/admin/collection/delete', 'POST', { day: b.key }).then(function (res) {
-              if (res.body && res.body.ok) { render(res.body); renderCollections(); colFlash('Removed.', true); }
-            });
-          });
-        });
-        c5.appendChild(del);
-        tr.appendChild(c5);
-      }
+      var d = document.createElement('td');
+      d.textContent = c.day;
+      var u = document.createElement('td');
+      u.textContent = inr(c.upi);
+      var ca = document.createElement('td');
+      ca.textContent = inr(c.cash);
+      var tk = document.createElement('td');
+      tk.textContent = rowsByDay[c.day] ? rowsByDay[c.day].total : 0;
+      [d, u, ca, tk].forEach(function (x) { tr.appendChild(x); });
+      tr.addEventListener('click', function () { loadDay(c.day); });
       table.appendChild(tr);
     });
     box.appendChild(table);
   }
+
+  function renderSummaryCards() {
+    var today = istToday();
+    var weekStart = mondayOf(today);
+    var monthStart = today.slice(0, 8) + '01';
+
+    var tEntry = entryFor(today);
+    $('colKToday').textContent = inr(tEntry ? tEntry.upi + tEntry.cash : 0);
+    $('colKTodaySub').textContent = 'UPI ' + inr(tEntry ? tEntry.upi : 0) + ' \u00b7 Cash ' + inr(tEntry ? tEntry.cash : 0);
+
+    var weekTotal = 0;
+    colEntries().forEach(function (c) { if (c.day >= weekStart && c.day <= today) weekTotal += c.upi + c.cash; });
+    $('colKWeek').textContent = inr(weekTotal);
+    $('colKWeekSub').textContent = dayLabel(weekStart) + ' \u2013 ' + dayLabel(dayAdd(weekStart, 6));
+
+    var monthTotal = 0;
+    colEntries().forEach(function (c) { if (c.day.slice(0, 7) === monthStart.slice(0, 7)) monthTotal += c.upi + c.cash; });
+    $('colKMonth').textContent = inr(monthTotal);
+    $('colKMonthSub').textContent = monthLabel(monthStart.slice(0, 7)) + ' \u00b7 1 to ' +
+      new Date(new Date(monthStart + 'T00:00:00Z').getFullYear(), new Date(monthStart + 'T00:00:00Z').getMonth() + 1, 0).getDate();
+  }
+
+  function renderRegister() {
+    var box = $('colRegister');
+    box.textContent = '';
+    var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? 1 : -1; }).slice(0, 40);
+    if (!entries.length) {
+      emptyChart(box, 'No days saved yet.');
+      return;
+    }
+    entries.forEach(function (c) {
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'register-row' + (c.day === colEditing ? ' on' : '');
+      var d = document.createElement('span');
+      d.className = 'reg-day';
+      d.textContent = dayLabel(c.day);
+      var v = document.createElement('b');
+      v.textContent = inr(c.upi + c.cash);
+      row.appendChild(d);
+      row.appendChild(v);
+      row.addEventListener('click', function () { loadDay(c.day); });
+      box.appendChild(row);
+    });
+  }
+
+  function loadDay(day) {
+    colEditing = day;
+    $('colDate').value = day;
+    var e = entryFor(day);
+    $('colUpi').value = e ? e.upi : '';
+    $('colCash').value = e ? e.cash : '';
+    $('colEntryNote').textContent = e ? 'Editing ' + dayLabel(day) : 'New entry for ' + dayLabel(day);
+    paintEntryTotal();
+    renderRegister();
+  }
+
+  function paintEntryTotal() {
+    var upi = Number($('colUpi').value || 0);
+    var cash = Number($('colCash').value || 0);
+    $('colEntryTotal').textContent = inr(upi + cash);
+  }
+
+  function analyticsRange() {
+    var today = istToday();
+    if (colFrom && colTo) return { from: colFrom, to: colTo };
+    return { from: dayAdd(today, -29), to: today };
+  }
+
+  function renderAnalytics() {
+    var range = analyticsRange();
+    var rows = dailySeries(range.from, range.to);
+    var mode = colMode;
+
+    var upi = rows.reduce(function (n, r) { return n + r.upi; }, 0);
+    var cash = rows.reduce(function (n, r) { return n + r.cash; }, 0);
+    var total = upi + cash;
+    var active = rows.filter(function (r) { return r.total > 0; }).length;
+
+    var modeTotal = mode === 'upi' ? upi : (mode === 'cash' ? cash : total);
+
+    $('aUpi').textContent = inr(upi);
+    $('aCash').textContent = inr(cash);
+    $('aAvgDay').textContent = inr(rows.length ? modeTotal / rows.length : 0);
+    $('aAvgActive').textContent = inr(active ? modeTotal / active : 0);
+    $('aTotal').textContent = inr(modeTotal);
+
+    /* trend chart */
+    var trendRows;
+    if (trendPreset === 'year') {
+      var byMonth = {};
+      rows.forEach(function (r) {
+        var k = r.day.slice(0, 7);
+        if (!byMonth[k]) byMonth[k] = { upi: 0, cash: 0, total: 0, tokens: 0 };
+        byMonth[k].upi += r.upi;
+        byMonth[k].cash += r.cash;
+        byMonth[k].total += r.total;
+        byMonth[k].tokens += r.tokens;
+      });
+      trendRows = Object.keys(byMonth).sort().map(function (k) {
+        return { label: monthLabel(k), value: seriesValue(byMonth[k], mode) };
+      });
+    } else {
+      trendRows = rows.map(function (r) {
+        return { label: shortDate(r.day), value: seriesValue(r, mode) };
+      });
+      if (trendPreset === 'week') trendRows = trendRows.slice(-7);
+    }
+    $('aTrendTotal').textContent = inr(trendRows.reduce(function (n, r) { return n + r.value; }, 0));
+    lineChart('colTrendChart', {
+      labels: trendRows.map(function (r) { return r.label; }),
+      series: [{ values: trendRows.map(function (r) { return r.value; }), color: '#2f8f5b', fill: true, smooth: true }],
+      markPeak: true
+    });
+
+    /* payment mix */
+    mixDonut(upi, cash);
+
+    /* weekday averages */
+    var wd = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
+    rows.forEach(function (r) {
+      var k = weekdayName(r.day);
+      if (!wd[k]) wd[k] = [];
+      wd[k].push(seriesValue(r, mode));
+    });
+    var order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    weekdayBars('colWeekdayChart', order.map(function (k) {
+      var list = wd[k] || [];
+      var avg = list.length ? list.reduce(function (a, b) { return a + b; }, 0) / list.length : 0;
+      return { key: k, value: avg };
+    }));
+
+    /* UPI vs Cash by day */
+    drawBarChart({
+      box: 'colStackChart',
+      buckets: rows.slice(-31).map(function (r) {
+        return { key: r.day, total: r.upi + r.cash, parts: { upi: r.upi, cash: r.cash } };
+      }),
+      stack: [['upi', '#2f8f5b', 'UPI'], ['cash', '#3d5a80', 'cash']],
+      labelFn: shortDate,
+      money: true,
+      showLine: false,
+      empty: 'No collections yet.'
+    });
+
+    /* trend with 7-day average */
+    var vals = rows.map(function (r) { return seriesValue(r, mode); });
+    var avg7 = vals.map(function (_, idx) {
+      var from = Math.max(0, idx - 6);
+      var slice = vals.slice(from, idx + 1);
+      return slice.reduce(function (a, b) { return a + b; }, 0) / slice.length;
+    });
+    lineChart('colAvgChart', {
+      labels: rows.map(function (r) { return shortDate(r.day); }),
+      series: [
+        { values: vals, color: '#2f8f5b', width: 1.8, dots: false },
+        { values: avg7, color: '#e0913c', width: 1.8, dashed: true, dots: false }
+      ]
+    });
+
+    /* month pace: this month vs last month, cumulative */
+    var today = istToday();
+    var thisMonthKey = today.slice(0, 7);
+    var lastKey = monthLabel(shiftMonth(thisMonthKey, -1));
+    var thisDays = rows.filter(function (r) { return r.day.slice(0, 7) === thisMonthKey; });
+    var lastDays = rows.filter(function (r) { return r.day.slice(0, 7) === monthLabelToKey(lastKey); });
+    var cum = function (list) {
+      var run = 0;
+      return list.map(function (r) { run += seriesValue(r, mode); return run; });
+    };
+    var thisCum = cum(thisDays);
+    var lastCum = cum(lastDays);
+    var thisSum = thisCum.length ? thisCum[thisCum.length - 1] : 0;
+    var lastSum = lastCum.length ? lastCum[lastCum.length - 1] : 0;
+    var diff = thisSum - lastSum;
+    $('colPaceBadge').textContent = lastSum
+      ? (diff >= 0 ? '+' : '') + inr(diff) + ' (' + (diff >= 0 ? '+' : '') + Math.round((diff / lastSum) * 100) + '%)'
+      : inr(thisSum);
+    $('colPaceBadge').className = diff >= 0 ? 'pace-badge up' : 'pace-badge down';
+
+    var labelsPace = [];
+    for (var d = 1; d <= 31; d++) labelsPace.push(String(d));
+    lineChart('colPaceChart', {
+      labels: labelsPace,
+      series: [
+        { values: thisCum, color: '#2f8f5b', fill: true, smooth: true },
+        { values: lastCum, color: '#98a2b3', dashed: true, dots: false, smooth: true }
+      ],
+      empty: 'No collections in this month yet.'
+    });
+
+    /* benchmark table */
+    renderBenchmark(rows);
+  }
+
+  function shiftMonth(key, delta) {
+    var p = key.split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1 + delta, 1));
+    return d.toISOString().slice(0, 7);
+  }
+
+  function monthLabelToKey(label) {
+    var p = label.replace("'", '').split(' ');
+    var idx = MONTHS.indexOf(p[0]);
+    return '20' + p[1] + '-' + String(idx + 1).padStart(2, '0');
+  }
+
+  var colBenchAll = false;
+
+  function renderBenchmark(rows) {
+    var box = $('colBenchTable');
+    box.textContent = '';
+    $('colTargetNote').textContent = 'Target ' + inr(colTarget) + ' per day';
+    $('colBenchNote').textContent = 'Every day in the range, measured against ' +
+      (colTargetMode === 'tokens' ? colTarget + ' tokens' : inr(colTarget)) + ' a day.';
+
+    var list = rows.slice().reverse();
+    var shown = colBenchAll ? list : list.slice(0, 10);
+    $('colBenchMore').className = 'btn btn-sm btn-ghost bench-more' + (list.length > 10 ? '' : ' hidden');
+    $('colBenchMore').textContent = colBenchAll
+      ? 'Show fewer rows'
+      : 'Show all ' + list.length + ' rows';
+    var values = list.map(function (r) { return seriesValue(r, colTargetMode); });
+    if (!rows.length || !values.some(function (v) { return v > 0; })) {
+      emptyChart(box, 'No collections in this range yet - save a day above and it appears here.');
+      return;
+    }
+    var maxDev = Math.max.apply(null, values.map(function (v) { return Math.abs(v - colTarget); })) || 1;
+
+    var wrap = document.createElement('div');
+    wrap.className = 'bench-list';
+
+    shown.forEach(function (r, idx) {
+      var v = seriesValue(r, colTargetMode);
+      var prev = idx > 0 ? seriesValue(shown[idx - 1], colTargetMode) : null;
+      var dev = v - colTarget;
+      var above = dev >= 0;
+
+      var row = document.createElement('div');
+      row.className = 'bench-row';
+
+      var day = document.createElement('span');
+      day.className = 'bench-day';
+      day.textContent = new Date(r.day + 'T00:00:00Z').toLocaleDateString('en-IN', {
+        timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+      });
+
+      var track = document.createElement('div');
+      track.className = 'bench-track';
+      var mid = document.createElement('i');
+      mid.className = 'bench-mid';
+      track.appendChild(mid);
+      var bar = document.createElement('i');
+      bar.className = 'bench-bar ' + (above ? 'above' : 'below');
+      var widthPct = Math.min(50, (Math.abs(dev) / maxDev) * 50);
+      if (above) {
+        bar.style.left = '50%';
+        bar.style.width = widthPct + '%';
+      } else {
+        bar.style.right = '50%';
+        bar.style.width = widthPct + '%';
+      }
+      track.appendChild(bar);
+
+      var amt = document.createElement('span');
+      amt.className = 'bench-amt ' + (above ? 'above' : 'below');
+      amt.textContent = colTargetMode === 'tokens' ? String(v) : inr(v);
+      amt.style[above ? 'left' : 'right'] = 'calc(' + (50 + widthPct) + '% + 6px)';
+      track.appendChild(amt);
+
+      var label = document.createElement('span');
+      label.className = 'bench-label ' + (above ? 'above' : 'below');
+      label.textContent = above ? 'Above target' : 'Below target';
+
+      var delta = document.createElement('span');
+      delta.className = 'bench-delta';
+      if (prev === null) {
+        delta.textContent = '\u2013';
+      } else {
+        var d = v - prev;
+        delta.innerHTML = (colTargetMode === 'tokens' ? String(v) : inr(v)) + ' <em class="' +
+          (d >= 0 ? 'up' : 'down') + '">(' + (d >= 0 ? '\u2191' : '\u2193') +
+          (colTargetMode === 'tokens' ? Math.abs(d) : inr(Math.abs(d))) + ')</em>';
+      }
+
+      row.appendChild(day);
+      row.appendChild(track);
+      row.appendChild(label);
+      row.appendChild(delta);
+      wrap.appendChild(row);
+    });
+
+    box.appendChild(wrap);
+  }
+
+  function renderCollections() {
+    if (!$('colFrom').value && !colFrom) {
+      var today = istToday();
+      colFrom = dayAdd(today, -29);
+      colTo = today;
+      $('colFrom').value = colFrom;
+      $('colTo').value = colTo;
+    }
+    if (!$('colDate').value) $('colDate').value = istToday();
+    if (!colEditing) colEditing = $('colDate').value;
+
+    renderTracked();
+    renderSummaryCards();
+    renderRegister();
+    renderAnalytics();
+    paintEntryTotal();
+  }
+
+  /* ---------- events ---------- */
+
+  $('colDate').addEventListener('change', function () { loadDay($('colDate').value); });
+  $('colTodayBtn').addEventListener('click', function () { loadDay(istToday()); });
+  $('colUpi').addEventListener('input', paintEntryTotal);
+  $('colCash').addEventListener('input', paintEntryTotal);
+
+  $('colSaveBtn').addEventListener('click', function () {
+    var day = $('colDate').value;
+    if (!day) { colFlash('Pick the date first.'); return; }
+    var upi = Number($('colUpi').value || 0);
+    var cash = Number($('colCash').value || 0);
+    if (upi < 0 || cash < 0) { colFlash('Amounts cannot be negative.'); return; }
+    api('/api/admin/collection', 'POST', { day: day, upi: upi, cash: cash }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        colEditing = day;
+        renderCollections();
+        colFlash('Saved ' + inr(upi + cash) + ' for ' + dayLabel(day) + '.', true);
+      } else {
+        colFlash((res.body && res.body.message) || 'Could not save that.');
+      }
+    }).catch(function () { colFlash('No internet. Try again.'); });
+  });
 
   function colFlash(msg, ok) {
     var box = $('colAlert');
@@ -1528,101 +2161,141 @@
     setTimeout(function () { if (box.textContent === msg) colFlash(''); }, 4000);
   }
 
-  function renderCollections() {
-    var entries = colEntries();
-    var today = colToday();
-    var weekStart = mondayOf(today);
-    var monthStart = today.slice(0, 7);
-
-    var todayTotal = 0, weekTotal = 0, monthTotal = 0, upiAll = 0, cashAll = 0;
-    entries.forEach(function (c) {
-      var t = c.upi + c.cash;
-      if (c.day === today) todayTotal += t;
-      if (c.day >= weekStart && c.day <= today) weekTotal += t;
-      if (c.day.slice(0, 7) === monthStart) monthTotal += t;
-      upiAll += c.upi;
-      cashAll += c.cash;
+  function setChips(container, chip) {
+    Array.prototype.forEach.call(container.children, function (c) {
+      if (c.tagName === 'BUTTON') c.className = 'chip' + (c === chip ? ' on' : '');
     });
-
-    $('colKToday').textContent = money(todayTotal);
-    $('colKWeek').textContent = money(weekTotal);
-    $('colKMonth').textContent = money(monthTotal);
-    $('colKAll').textContent = money(upiAll + cashAll);
-    $('colKSplit').textContent = money(upiAll) + ' / ' + money(cashAll);
-
-    var todayEntry = entries.filter(function (c) { return c.day === today; })[0];
-    $('colSaved').textContent = todayEntry
-      ? 'Today: ' + money(todayEntry.upi + todayEntry.cash) + ' saved'
-      : 'Today not saved yet';
-
-    /* day view */
-    var byDay = entries.slice().sort(function (a, b) { return a.day < b.day ? -1 : 1; }).map(function (c) {
-      return { key: c.day, upi: c.upi, cash: c.cash, total: c.upi + c.cash };
-    }).slice(-14);
-    drawColChart('colDayChart', byDay, function (k) { return shortDate(k); });
-    drawColList('colDayList', byDay, function (k) { return dayLabel(k); }, true);
-
-    /* week view */
-    var byWeek = groupCollections(mondayOf).slice(-8);
-    drawColChart('colWeekChart', byWeek, function (k) { return shortDate(k); });
-    drawColList('colWeekList', byWeek, function (k) { return 'Week of ' + dayLabel(k); }, false);
-
-    /* month view */
-    var byMonth = groupCollections(function (d) { return d.slice(0, 7); }).slice(-6);
-    drawColChart('colMonthChart', byMonth, function (k) {
-      var p = k.split('-');
-      return MONTHS[Number(p[1]) - 1] + " '" + p[0].slice(2);
-    });
-    drawColList('colMonthList', byMonth, function (k) {
-      var p = k.split('-');
-      return MONTHS[Number(p[1]) - 1] + ' ' + p[0];
-    }, false);
-
-    if (!$('colDate').value) $('colDate').value = today;
   }
 
-  /* entry form */
-  $('colTodayBtn').addEventListener('click', function () {
-    $('colDate').value = colToday();
-    var todayEntry = colEntries().filter(function (c) { return c.day === colToday(); })[0];
-    $('colUpi').value = todayEntry ? todayEntry.upi : '';
-    $('colCash').value = todayEntry ? todayEntry.cash : '';
+  $('colRangeChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    colPreset = chip.getAttribute('data-r');
+    setChips($('colRangeChips'), chip);
+    var today = istToday();
+    if (colPreset === 'week') { colFrom = dayAdd(today, -6); colTo = today; }
+    else if (colPreset === 'month') { colFrom = today.slice(0, 8) + '01'; colTo = today; }
+    else { colFrom = today.slice(0, 4) + '-01-01'; colTo = today; }
+    $('colFrom').value = colFrom;
+    $('colTo').value = colTo;
+    reloadColRange(function () { renderCollections(); });
   });
 
-  $('colDate').addEventListener('change', function () {
-    var e = colEntries().filter(function (c) { return c.day === $('colDate').value; })[0];
-    $('colUpi').value = e ? e.upi : '';
-    $('colCash').value = e ? e.cash : '';
+  $('colModeChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    colMode = chip.getAttribute('data-m');
+    setChips($('colModeChips'), chip);
+    renderAnalytics();
   });
 
-  $('colSaveBtn').addEventListener('click', function () {
-    var day = $('colDate').value;
-    if (!day) { colFlash('Pick the date first.'); return; }
-    var upi = Number($('colUpi').value || 0);
-    var cash = Number($('colCash').value || 0);
-    if (upi < 0 || cash < 0) { colFlash('Amounts cannot be negative.'); return; }
-    api('/api/admin/collection', 'POST', { day: day, upi: upi, cash: cash }).then(function (res) {
-      if (res.body && res.body.ok) {
-        render(res.body);
-        renderCollections();
-        colFlash('Saved ' + money(upi + cash) + ' for ' + dayLabel(day) + '.', true);
-      } else {
-        colFlash((res.body && res.body.message) || 'Could not save that.');
-      }
-    }).catch(function () { colFlash('No internet. Try again.'); });
+  $('colTrendChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    trendPreset = chip.getAttribute('data-t');
+    setChips($('colTrendChips'), chip);
+    renderAnalytics();
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle]'), function (btn) {
-    btn.addEventListener('click', function () {
-      var body = $(btn.getAttribute('data-toggle'));
-      var open = body.className.indexOf('hidden') === -1;
-      body.className = open ? 'hidden' : '';
-      var chev = btn.querySelector('.chev');
-      if (chev) chev.innerHTML = open ? '&#9656;' : '&#9662;';
+  $('colFrom').addEventListener('change', function () {
+    colFrom = $('colFrom').value;
+    reloadColRange(function () { renderCollections(); });
+  });
+  $('colTo').addEventListener('change', function () {
+    colTo = $('colTo').value;
+    reloadColRange(function () { renderCollections(); });
+  });
+
+  $('colResetBtn').addEventListener('click', function () {
+    var today = istToday();
+    colMode = 'both';
+    colFrom = dayAdd(today, -29);
+    colTo = today;
+    $('colFrom').value = colFrom;
+    $('colTo').value = colTo;
+    setChips($('colModeChips'), $('colModeChips').querySelector('[data-m="both"]'));
+    reloadColRange(function () { renderCollections(); });
+  });
+
+  $('colTargetChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    colTarget = Number(chip.getAttribute('data-target'));
+    $('colTargetInput').value = '';
+    setChips($('colTargetChips'), chip);
+    renderAnalytics();
+  });
+
+  $('colTargetInput').addEventListener('input', function () {
+    var v = Number($('colTargetInput').value || 0);
+    if (v > 0) {
+      colTarget = v;
+      Array.prototype.forEach.call($('colTargetChips').children, function (c) { c.className = 'chip'; });
+      renderAnalytics();
+    }
+  });
+
+  $('colBenchMore').addEventListener('click', function () {
+    colBenchAll = !colBenchAll;
+    renderAnalytics();
+  });
+
+  $('colTargetModeChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    colTargetMode = chip.getAttribute('data-tm');
+    setChips($('colTargetModeChips'), chip);
+    renderAnalytics();
+  });
+
+  $('colAnalyticsHead').addEventListener('click', function () {
+    var body = $('colAnalyticsBody');
+    var open = body.className.indexOf('hidden') === -1;
+    body.className = open ? 'hidden' : '';
+    $('colAnalyticsChev').innerHTML = open ? '&#9656;' : '&#9662;';
+  });
+
+  $('colQueueBtn').addEventListener('click', function () { showTab('queue'); });
+
+  $('colCsvBtn').addEventListener('click', function () {
+    var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? -1 : 1; });
+    if (!entries.length) { colFlash('Nothing to export yet.'); return; }
+    var lines = [['Date', 'UPI', 'Cash', 'Total'].join(',')];
+    entries.forEach(function (c) {
+      lines.push([c.day, c.upi, c.cash, c.upi + c.cash].join(','));
     });
+    var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'collections-' + entries[0].day + '-to-' + entries[entries.length - 1].day + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    colFlash('CSV downloaded - ' + entries.length + ' days.', true);
   });
+
+  $('colPdfBtn').addEventListener('click', function () {
+    document.body.classList.add('print-collections');
+    window.print();
+  });
+
+  window.addEventListener('afterprint', function () {
+    document.body.classList.remove('print-collections');
+  });
+
+  function reloadColRange(then) {
+    api('/api/admin/history?from=' + colFrom + '&to=' + colTo).then(function (res) {
+      if (res.body && res.body.ok) {
+        histRows = res.body.rows || [];
+        histTokens = res.body.tokens || [];
+      }
+      if (then) then();
+    }).catch(function () { if (then) then(); });
+  }
 
   /* ------------------------------------------------------------------ */
+  /* QR                                                                  */  /* ------------------------------------------------------------------ */
   /* QR                                                                  */
   /* ------------------------------------------------------------------ */
 

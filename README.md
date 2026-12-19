@@ -219,14 +219,14 @@ The money side of the shop, in the same shape as a hisab book.
 
 - Range: From / To dates, **Week / Month / Year** presets, **Both / UPI / Cash**, and Reset.
 - Five numbers: UPI received, Cash received, Avg / day, Avg / active day, Total. The last three follow the Both/UPI/Cash switch.
-- **Daily collection trend** - area chart of the selected range, with its own Week / Month / Year switch.
+- **Daily collection trend** - smooth green area chart of the selected range with the **Highest** value marked, and its own Week / Month / Year switch.
 - **Payment mix** - donut of UPI vs cash with percentages.
 - **Average by weekday** - one bar per weekday (Mon-Sun), so you can see your strongest day.
 - **UPI vs Cash by day** - stacked bars for the last 31 days.
 - **Trend with 7-day average** - the daily line plus a dashed 7-day moving average.
 - **Month pace** - cumulative this month against last month, with a "+₹x (+y%)" badge.
 
-**Daily target benchmark** - pick a target (₹8,000 / ₹9,000 / ₹10,000 or type your own) and a measure (Both / UPI / Cash / Total tokens). Every day is then drawn as a bar from the centre: **red to the left when below target, green to the right when above**, with the amount, an Above/Below label, and how the day compares with the day before (↑/↓).
+**Daily target benchmark** - a one-line summary of the target, the first 10 days, and a **Show all rows** button for the rest. Pick a target (₹8,000 / ₹9,000 / ₹10,000 or type your own) and a measure (Both / UPI / Cash / Total tokens). Every day is then drawn as a bar from the centre: **red to the left when below target, green to the right when above**, with the amount, an Above/Below label, and how the day compares with the day before (↑/↓).
 
 **CSV** exports every day (Date, UPI, Cash, Total) and **PDF** prints the page on its own.
 
