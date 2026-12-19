@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#8c2f1e">
 <title>Aunty's Dhaba - Token</title>
-<link rel="stylesheet" href="/style.css?v=3">
+<link rel="stylesheet" href="/style.css?v=11">
 </head>
-<body>
+<body class="customer">
 <div class="wrap">
 
   <div class="topbar">
@@ -31,15 +31,12 @@
   <section class="card scan-card hidden" id="scanCard">
     <div class="scan-badge">QR</div>
     <h2 class="scan-title">Scan the QR code to get a token</h2>
-    <p class="hint" style="text-align:left;">Tokens are given only from the QR code kept at the counter.
-      Open your phone camera, point it at the code on the counter or table, and tap
-      <strong>Get My Token</strong> on the page that opens.</p>
-  </section>
-
-  <section class="card hidden" id="getCard">
-    <button class="btn btn-primary" id="getTokenBtn" type="button">Get My Token</button>
-    <p class="hint">One token per phone per day. Keep this screen open to see when it is your turn.</p>
-    <div class="alert" id="alertBox"></div>
+    <p class="hint">Please use your phone's camera to scan the QR kept at the counter.</p>
+    <div class="steps">
+      <div class="step"><span class="step-n">1</span><b>Scan</b><small>Use your phone camera</small></div>
+      <div class="step"><span class="step-n">2</span><b>Choose</b><small>Pick your dishes</small></div>
+      <div class="step"><span class="step-n">3</span><b>Collect</b><small>Get token &amp; food</small></div>
+    </div>
   </section>
 
   <section class="card my-card hidden" id="myCard">
@@ -47,10 +44,42 @@
     <div class="my-number" id="myNumber">--</div>
     <div class="pill" id="myPill">Waiting</div>
     <div class="ahead" id="myAhead"></div>
+    <div class="order-lines" id="myOrder"></div>
+
+    <div class="receipt hidden" id="receipt">
+      <div class="receipt-top">
+        <div class="receipt-shop">Aunty's Dhaba</div>
+        <div class="receipt-sub" id="receiptMeta"></div>
+      </div>
+      <div class="receipt-lines" id="receiptLines"></div>
+      <div class="receipt-total"><span>Total</span><span id="receiptTotal"></span></div>
+      <div class="receipt-foot">Thank you - please visit again</div>
+      <button class="btn btn-ghost" id="printReceiptBtn" type="button">Print / save receipt</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="menuCard">
+    <div class="menu-head">
+      <div class="label" id="menuLabel">Menu</div>
+      <div class="menu-total" id="menuTotal">Total &#8377;0</div>
+    </div>
+    <div class="subzi-line hidden" id="subziLine"></div>
+    <div class="roti-note hidden" id="rotiNote"></div>
+    <div class="menu-list" id="menuList"></div>
+    <p class="hint hidden" id="menuEmpty">The menu is being updated. Please ask at the counter.</p>
   </section>
 
   <div class="footer" id="stamp">Aunty's Dhaba</div>
 </div>
-<script src="/app.js?v=3"></script>
+
+<!-- sticky action bar: always reachable without scrolling -->
+<div class="action-bar hidden" id="getCard">
+  <div class="action-inner">
+    <div class="alert" id="alertBox"></div>
+    <button class="btn btn-primary" id="getTokenBtn" type="button">Get My Token</button>
+    <p class="hint" id="getHint">Pick your dishes, then tap the button.</p>
+  </div>
+</div>
+<script src="/app.js?v=11"></script>
 </body>
 </html>

@@ -11,6 +11,9 @@ A tiny, zero-dependency web app for a QR token queue.
 - **Menu tab (admin)** - type a dish name and price to add it, edit it, mark it sold out, or delete it. The menu is saved and survives Close Day.
 - **Today's subzi** - one line in the Menu tab, saved with one tap, shown to every customer at the top of their menu.
 - **Roti limit** - a number in the Menu tab (default 10). Mark your roti dishes with the **Roti** button; a customer can never order more rotis than the limit, per token. Change the number any time and the new limit applies straight away.
+- **"It's your turn" alert** - when their token is called, the phone buzzes, plays a short three-note chime and pushes a browser notification, so nobody has to stare at the screen.
+- **Paneer / special dishes in green** - any dish marked *Highlight* (paneer dishes are marked automatically) turns that token's row green in the admin queue with a ★ badge, whether it is one thali or five.
+- **PIN unlock on the fourth digit** - type or tap 2030 and the admin page opens by itself; no submit button.
 - **Digital receipt** - the moment a token is served the customer's phone shows a receipt (shop, token, date, items, total) with a Print / save button.
 - **Customers pick dishes** - the customer page shows a Scan / Choose / Collect strip while waiting for the scan, then the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
 - **Close Day** clears the queue back to zero, archives the day, and the next day starts again from token #1. A green **Open Shop** button sits in the big card at the top of the admin page whenever the counter is closed, so you can never be stuck looking for it.
@@ -155,6 +158,12 @@ Prices can have paise (e.g. `25.50`). There is no limit worth worrying about - u
 **Prices are frozen at order time.** If you edit a dish later, tokens already issued keep the name and price they were ordered at, so the bill can't change under a customer.
 
 **Your queue view** shows each token's dishes and amount under the token number, so the counter can see what to serve.
+
+### Alerts, green tokens and the PIN
+
+- **Turn alert.** The customer's page remembers the last status it saw. The moment the token flips to *Serving* it vibrates (220-120-220-120-380 ms), plays a chime and, if the browser allows notifications, pushes "Token #4 - it is your turn". The chime is unlocked by the tap that takes the token, so it is ready when the turn comes. Limits: the page must stay open (a locked phone or closed tab cannot beep), and notification permission is asked once when they take a token.
+- **Highlighted dishes.** In the Menu tab each dish has a **Highlight** button. Any dish marked that way (a paneer dish is marked automatically when you add it) makes the token's row in the live queue green with a ★ badge - one thali or many, it is the same. You can switch it off per dish, and orders already taken keep their flag.
+- **PIN.** The admin page unlocks as soon as the fourth digit lands, whether you tap the keypad or type `2030` on a keyboard. Backspace and Escape work too.
 
 ### Today's subzi and the roti limit
 

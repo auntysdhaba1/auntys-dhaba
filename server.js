@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.1.0';
-const BUILD_TIME = '14 Dec 2026, 11:20 am IST';
+const APP_VERSION = 'v2.2.0';
+const BUILD_TIME = '19 Dec 2026, 1:30 pm IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -87,7 +87,10 @@ function loadState() {
       if (!state.subzi || typeof state.subzi !== 'object') state.subzi = { name: '', at: null };
       if (!state.settings || typeof state.settings !== 'object') state.settings = { rotiLimit: 10 };
       if (!Number.isFinite(Number(state.settings.rotiLimit))) state.settings.rotiLimit = 10;
-      state.menu.forEach(function (d) { if (typeof d.isRoti !== 'boolean') d.isRoti = false; });
+      state.menu.forEach(function (d) {
+        if (typeof d.isRoti !== 'boolean') d.isRoti = false;
+        if (typeof d.highlight !== 'boolean') d.highlight = /paneer/i.test(d.name || '');
+      });
     }
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('state load failed:', err.message);
@@ -163,7 +166,7 @@ function cleanPrice(v) {
 function menuForCustomers() {
   return state.menu
     .filter(d => d.available)
-    .map(d => ({ id: d.id, name: d.name, price: d.price, isRoti: !!d.isRoti }));
+    .map(d => ({ id: d.id, name: d.name, price: d.price, isRoti: !!d.isRoti, highlight: !!d.highlight }));
 }
 
 function rotiLimit() {
@@ -188,7 +191,7 @@ function buildItems(raw) {
     const dish = state.menu.find(d => d.id === id);
     if (!dish || !dish.available) continue;
     seen.add(id);
-    out.push({ id: dish.id, name: dish.name, price: dish.price, qty, isRoti: !!dish.isRoti });
+    out.push({ id: dish.id, name: dish.name, price: dish.price, qty, isRoti: !!dish.isRoti, highlight: !!dish.highlight });
   }
   return out;
 }
@@ -289,7 +292,7 @@ function adminState() {
     tokens: state.tokens.slice().sort(byNumber).map(t => ({
       id: t.id, number: t.number, status: t.status,
       createdAt: t.createdAt, updatedAt: t.updatedAt,
-      items: t.items || [], total: t.total || 0
+      items: t.items || [], total: t.total || 0, special: !!t.special
     })),
     menu: state.menu.slice(),
     subzi: state.subzi,
@@ -478,6 +481,7 @@ async function handle(req, res) {
       deviceId: device,
       items: items,
       total: orderTotal(items),
+      special: items.some(i => i.highlight),
       createdAt: now,
       updatedAt: now,
       orderUpdatedAt: now
@@ -530,6 +534,7 @@ async function handle(req, res) {
       else token.items.push(it);
     }
     token.total = orderTotal(token.items);
+    token.special = token.items.some(i => i.highlight);
     token.orderUpdatedAt = new Date().toISOString();
     token.updatedAt = token.orderUpdatedAt;
     saveState();
@@ -619,6 +624,7 @@ async function handle(req, res) {
           tokens: state.tokens.map(t => ({
             number: t.number,
             status: t.status,
+            special: !!t.special,
             total: t.total || 0,
             items: t.items || [],
             createdAt: t.createdAt
@@ -683,6 +689,8 @@ async function handle(req, res) {
           name: name,
           price: price,
           available: true,
+          isRoti: false,
+          highlight: /paneer/i.test(name),
           createdAt: new Date().toISOString()
         });
         saveState();
@@ -704,6 +712,7 @@ async function handle(req, res) {
         }
         if (body.available !== undefined) dish.available = !!body.available;
         if (body.isRoti !== undefined) dish.isRoti = !!body.isRoti;
+        if (body.highlight !== undefined) dish.highlight = !!body.highlight;
         saveState();
         return sendJson(res, 200, adminState());
       }

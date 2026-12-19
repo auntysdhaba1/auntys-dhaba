@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3d5a80">
+<meta name="robots" content="noindex, nofollow">
+<title>Aunty's Dhaba - Counter Admin</title>
+<link rel="stylesheet" href="/style.css?v=11">
+</head>
+<body>
+
+<!-- ---------------- PIN screen ---------------- -->
+<div class="pin-screen" id="pinScreen">
+  <div class="pin-box card">
+    <div class="avatar avatar-lg">A</div>
+    <h1 class="pin-title">Aunty's Dhaba</h1>
+    <p class="pin-sub">Enter your 4-digit admin PIN</p>
+
+    <div class="pin-dots" id="pinDots">
+      <span class="pin-dot"></span><span class="pin-dot"></span>
+      <span class="pin-dot"></span><span class="pin-dot"></span>
+    </div>
+    <div class="pin-error" id="pinError"></div>
+
+    <div class="keypad" id="keypad">
+      <button class="key" data-k="1" type="button">1</button>
+      <button class="key" data-k="2" type="button">2</button>
+      <button class="key" data-k="3" type="button">3</button>
+      <button class="key" data-k="4" type="button">4</button>
+      <button class="key" data-k="5" type="button">5</button>
+      <button class="key" data-k="6" type="button">6</button>
+      <button class="key" data-k="7" type="button">7</button>
+      <button class="key" data-k="8" type="button">8</button>
+      <button class="key" data-k="9" type="button">9</button>
+      <button class="key fn" data-k="clear" type="button">Clear</button>
+      <button class="key" data-k="0" type="button">0</button>
+      <button class="key fn" data-k="back" type="button">Back</button>
+    </div>
+    <p class="hint">Customer screen: <a href="/" id="custLink">open token page</a></p>
+  </div>
+</div>
+
+<!-- ---------------- dashboard ---------------- -->
+<div class="shell hidden" id="dashScreen">
+
+  <!-- header -->
+  <header class="app-header card">
+    <div class="brand">
+      <div class="avatar">A</div>
+      <div class="header-titles">
+        <div class="eyebrow">Admin dashboard</div>
+        <div class="brand-name">Aunty's Dhaba</div>
+      </div>
+    </div>
+
+    <div class="clock-pill" id="clock">--:--:--</div>
+
+    <div class="header-actions">
+      <div class="dropdown-wrap">
+        <button class="shop-pill" id="shopPill" type="button">
+          <span class="dot" id="shopDot"></span>
+          <span id="shopPillLabel">Shop: Open</span>
+          <span class="chev">&#9662;</span>
+        </button>
+        <div class="dropdown hidden" id="shopMenu">
+          <div class="dropdown-head">Shop controls</div>
+          <div class="dropdown-note" id="shopStateNote">Open - QR accepting</div>
+          <button class="dropdown-item" id="shopResumeBtn" type="button">Resume QR</button>
+          <button class="dropdown-item" id="shopRotateBtn" type="button">Rotate QR</button>
+          <button class="dropdown-item" id="shopCloseBtn" type="button">Close shop for today</button>
+          <button class="dropdown-item" id="shopOpenBtn" type="button">Open shop</button>
+          <div class="dropdown-note" id="shopMeta">0 waiting &middot; Counter pace: -</div>
+        </div>
+      </div>
+
+      <div class="dropdown-wrap">
+        <button class="menu-btn" id="adminMenuBtn" type="button">
+          <span class="burger"><i></i><i></i><i></i></span>
+          <span>Admin Menu</span>
+        </button>
+        <div class="dropdown hidden" id="adminMenu">
+          <button class="dropdown-item tab on" data-tab="queue" type="button">Live queue</button>
+          <button class="dropdown-item tab" data-tab="menu" type="button">Menu</button>
+          <button class="dropdown-item" id="menuPrintQr" type="button">Print QR</button>
+          <button class="dropdown-item tab" data-tab="history" type="button">History</button>
+          <button class="dropdown-item" id="menuCloseDay" type="button">Close day</button>
+          <button class="dropdown-item" id="logoutBtn" type="button">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- hidden tab holder so existing tab switching keeps working -->
+  <div class="tabs-hidden" id="tabs" aria-hidden="true"></div>
+
+  <!-- ================= queue ================= -->
+  <div id="queuePanel">
+
+    <section class="card now-row">
+      <div class="now-badge" id="nowBadge">&ndash;</div>
+      <div class="now-text">
+        <div class="eyebrow">Now serving</div>
+        <div class="now-number empty" id="nowNumber">--</div>
+        <div class="now-sub" id="nowSub">No one waiting</div>
+      </div>
+      <div class="now-controls">
+        <div id="openControls">
+          <button class="btn btn-ghost" id="nextBtn" type="button">Call next</button>
+          <button class="btn btn-navy" id="doneBtn" type="button">Done &amp; next</button>
+        </div>
+        <div id="closedControls" class="hidden">
+          <button class="btn btn-navy" id="openShopBtn" type="button">Open shop &middot; Start day</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="chips-row" id="chips">
+      <button class="chip on" data-filter="all" type="button">All <span class="count" id="chipAll">0</span></button>
+      <button class="chip" data-filter="waiting" type="button">Waiting <span class="count" id="chipWaiting">0</span></button>
+      <button class="chip" data-filter="serving" type="button">Serving <span class="count" id="chipServing">0</span></button>
+      <button class="chip" data-filter="served" type="button">Served <span class="count" id="chipServed">0</span></button>
+      <button class="chip" data-filter="cancelled" type="button">Cancelled <span class="count" id="chipCancelled">0</span></button>
+    </div>
+
+    <div class="banner hidden" id="banner"></div>
+    <div class="banner hidden" id="urlWarn"></div>
+
+    <section class="card queue-card">
+      <div class="queue-head">
+        <div class="label">Live queue</div>
+        <div class="queue-count" id="queueCount">0 waiting</div>
+      </div>
+      <div class="token-list" id="tokenList">
+        <div class="queue-empty">Loading...</div>
+      </div>
+    </section>
+
+    <div class="action-row">
+      <button class="btn btn-outline" id="qrBtn" type="button"><span class="plus">+</span> Print QR</button>
+      <button class="btn btn-outline" id="closeDayBtn" type="button">Close day</button>
+    </div>
+
+    <div class="summary-grid">
+      <div class="card summary-card">
+        <div class="summary-head">
+          <div class="summary-icon blue">&#9203;</div>
+          <div class="label">In the queue</div>
+          <div class="summary-count" id="sumWaiting">0</div>
+        </div>
+        <p class="summary-text" id="sumWaitingText">Nobody is waiting right now.</p>
+      </div>
+      <div class="card summary-card">
+        <div class="summary-head">
+          <div class="summary-icon green">&#8377;</div>
+          <div class="label">Today's takings</div>
+          <div class="summary-count" id="sumRevenue">&#8377;0</div>
+        </div>
+        <p class="summary-text" id="sumRevenueText">No served tokens yet today.</p>
+      </div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><b id="stWaiting">0</b><span>Waiting</span></div>
+      <div class="stat"><b id="stServed">0</b><span>Served</span></div>
+      <div class="stat"><b id="stSkipped">0</b><span>Skipped</span></div>
+      <div class="stat"><b id="stCancelled">0</b><span>Cancelled</span></div>
+    </div>
+
+    <p class="admin-note" id="adminNote"></p>
+  </div>
+
+  <!-- ================= menu ================= -->
+  <div id="menuPanel" class="hidden">
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Today's special</div>
+        <div class="queue-count" id="subziNote">Not set</div>
+      </div>
+      <div class="setting-row">
+        <input id="subziName" type="text" placeholder="Today's subzi (e.g. Aloo Gobi)" maxlength="80" autocomplete="off">
+        <button class="btn btn-navy" id="saveSubziBtn" type="button">Save subzi</button>
+      </div>
+
+      <div class="queue-head" style="margin-top:18px;">
+        <div class="label">Roti limit</div>
+        <div class="queue-count">per customer, per token</div>
+      </div>
+      <div class="setting-row">
+        <input id="rotiLimit" type="number" inputmode="numeric" min="0" max="99" placeholder="10">
+        <button class="btn btn-navy" id="saveRotiBtn" type="button">Save limit</button>
+      </div>
+      <p class="admin-note" style="margin-top:10px;">Mark the roti dishes below with the <b>Roti</b> button - the limit counts those dishes only.</p>
+    </section>
+
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Menu</div>
+        <div class="queue-count" id="dishCount">0 dishes</div>
+      </div>
+      <div class="add-dish">
+        <input id="dishName" type="text" placeholder="Dish name (e.g. Masala Dosa)" maxlength="60" autocomplete="off">
+        <input id="dishPrice" type="number" inputmode="decimal" placeholder="Price" min="0" step="1">
+        <button class="btn btn-navy" id="addDishBtn" type="button">Add dish to menu</button>
+      </div>
+      <div class="alert" id="menuAlert"></div>
+      <div class="menu-admin-list" id="dishList"></div>
+    </section>
+    <p class="admin-note" id="menuNote">Customers see this menu on their phone and pick quantities. A token is issued only after they pick at least one dish.</p>
+  </div>
+
+  <!-- ================= history ================= -->
+  <div id="historyPanel" class="hidden">
+    <div class="chips-row" id="rangeChips">
+      <button class="chip on" data-range="day" type="button">Day</button>
+      <button class="chip" data-range="week" type="button">Week</button>
+      <button class="chip" data-range="month" type="button">Month</button>
+      <button class="chip" data-range="year" type="button">Year</button>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><b id="hTokens">0</b><span>Tokens</span></div>
+      <div class="stat"><b id="hRevenue">&#8377;0</b><span>Revenue</span></div>
+      <div class="stat"><b id="hServed">0</b><span>Served</span></div>
+      <div class="stat"><b id="hLost">0</b><span>Lost</span></div>
+    </div>
+
+    <section class="card">
+      <div class="chart-head">
+        <div class="label">Tokens &amp; revenue</div>
+        <div class="legend"><span><i class="b"></i>Tokens</span><span><i class="l"></i>Revenue</span></div>
+      </div>
+      <div class="chart" id="mainChart"><div class="empty-chart">Loading...</div></div>
+    </section>
+
+    <section class="card">
+      <div class="chart-head"><div class="label">Status split</div></div>
+      <div class="donut-wrap" id="donutWrap"><div class="empty-chart">No tokens in this period yet.</div></div>
+    </section>
+
+    <section class="card">
+      <div class="chart-head"><div class="label">Top dishes</div></div>
+      <div id="topDishes"><div class="empty-chart">No dishes served in this period yet.</div></div>
+    </section>
+
+    <section class="card">
+      <div class="chart-head"><div class="label">Day by day</div><div class="legend" id="histRangeNote"></div></div>
+      <div id="dayTable"><div class="empty-chart">Nothing recorded yet.</div></div>
+    </section>
+
+    <p class="admin-note" id="histNote">History is kept when you press Close day. Today is shown live at the top of the list.</p>
+  </div>
+
+  <div class="footer" id="stamp">Aunty's Dhaba</div>
+</div>
+
+<!-- ---------------- modals ---------------- -->
+<div class="modal-backdrop hidden" id="qrModal">
+  <div class="modal card">
+    <h3>Scan to get a token</h3>
+    <p>Print this and stick it at the counter or table.</p>
+    <div class="qr-box" id="qrBox"></div>
+    <div class="qr-url" id="qrUrl"></div>
+    <div class="qr-code-line" id="qrCodeLine"></div>
+    <p class="qr-note" id="qrNote">This code stays the same every day, so the printed sheet keeps working. One token per phone per day.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="qrPrintBtn" type="button">Print</button>
+      <button class="btn btn-navy" id="qrCloseBtn" type="button">Close</button>
+    </div>
+    <button class="btn btn-link" id="newCodeBtn" type="button">Issue a new code (old printouts stop working)</button>
+  </div>
+</div>
+
+<div class="modal-backdrop hidden" id="confirmModal">
+  <div class="modal card">
+    <h3 id="confirmTitle">Are you sure?</h3>
+    <p id="confirmText"></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="confirmNo" type="button">Cancel</button>
+      <button class="btn btn-danger" id="confirmYes" type="button">Yes</button>
+    </div>
+  </div>
+</div>
+
+<script src="/vendor/qrcode.js?v=1"></script>
+<script src="/admin.js?v=11"></script>
+</body>
+</html>
