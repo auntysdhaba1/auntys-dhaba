@@ -12,6 +12,7 @@
     liveText: document.getElementById('liveText'),
     scanCard: document.getElementById('scanCard'),
     pausedCard: document.getElementById('pausedCard'),
+    nowCard: document.getElementById('nowCard'),
     myCard: document.getElementById('myCard'),
     myLabel: document.getElementById('myLabel'),
     myNumber: document.getElementById('myNumber'),
@@ -408,6 +409,8 @@
 
     el.stamp.textContent = "Aunty's Dhaba  \u00b7  " + state.stamp;
     el.pausedCard.className = 'card paused-card hidden';
+    el.nowCard.className = 'card now-card';
+    el.liveBadge.className = 'live';
 
     if (state.nowServing) {
       el.nowNumber.textContent = '#' + state.nowServing;
@@ -489,16 +492,13 @@
     /* ---- counter paused: no new orders, the queue is kept ---- */
     if (state.isOpen && paused) {
       el.pausedCard.className = 'card paused-card';
+      el.nowCard.className = 'card now-card hidden';
+      el.liveBadge.className = 'live hidden';
       el.scanCard.className = 'card scan-card hidden';
       el.menuCard.className = 'card hidden';
-      setBar(true);
+      el.myCard.className = 'card my-card hidden';
+      setBar(false);
       mode = 'none';
-      el.getBtn.disabled = true;
-      el.getBtn.removeAttribute('data-open');
-      el.getBtn.textContent = 'Ordering paused';
-      el.getHint.textContent = mine
-        ? 'You can add dishes when the counter resumes. Your token stays as it is.'
-        : 'Please wait a moment - ordering will open again shortly.';
       showAlert('');
       return;
     }

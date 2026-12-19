@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#3d5a80">
 <meta name="robots" content="noindex, nofollow">
 <title>Aunty's Dhaba - Counter Admin</title>
-<link rel="stylesheet" href="/style.css?v=13">
+<link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body>
 
@@ -57,6 +57,11 @@
     <div class="clock-pill" id="clock">--:--:--</div>
 
     <div class="header-actions">
+      <button class="btn-pause" id="pauseToggleBtn" type="button">
+        <span class="pause-icon" id="pauseIcon">&#10074;&#10074;</span>
+        <span id="pauseToggleLabel">Pause QR</span>
+      </button>
+
       <div class="dropdown-wrap">
         <button class="shop-pill" id="shopPill" type="button">
           <span class="dot" id="shopDot"></span>
@@ -85,7 +90,7 @@
           <button class="dropdown-item tab" data-tab="menu" type="button">Menu</button>
           <button class="dropdown-item" id="menuPrintQr" type="button">Print QR</button>
           <button class="dropdown-item tab" data-tab="history" type="button">History</button>
-          <button class="dropdown-item" id="menuPauseBtn" type="button">Pause QR</button>
+          <button class="dropdown-item tab" data-tab="collection" type="button">Collections</button>
           <button class="dropdown-item" id="menuCloseDay" type="button">Close day</button>
           <button class="dropdown-item" id="logoutBtn" type="button">Sign out</button>
         </div>
@@ -213,44 +218,287 @@
 
   <!-- ================= history ================= -->
   <div id="historyPanel" class="hidden">
-    <div class="chips-row" id="rangeChips">
-      <button class="chip on" data-range="day" type="button">Day</button>
-      <button class="chip" data-range="week" type="button">Week</button>
-      <button class="chip" data-range="month" type="button">Month</button>
-      <button class="chip" data-range="year" type="button">Year</button>
-    </div>
 
-    <div class="stat-row">
-      <div class="stat"><b id="hTokens">0</b><span>Tokens</span></div>
-      <div class="stat"><b id="hRevenue">&#8377;0</b><span>Revenue</span></div>
-      <div class="stat"><b id="hServed">0</b><span>Served</span></div>
-      <div class="stat"><b id="hLost">0</b><span>Lost</span></div>
-    </div>
-
-    <section class="card">
-      <div class="chart-head">
-        <div class="label">Tokens &amp; revenue</div>
-        <div class="legend"><span><i class="b"></i>Tokens</span><span><i class="l"></i>Revenue</span></div>
+    <div class="hist-head">
+      <div class="hist-title"><span class="avatar avatar-sm">A</span> Token history</div>
+      <div class="hist-actions">
+        <button class="btn btn-sm btn-outline" id="histCsvBtn" type="button">CSV</button>
+        <button class="btn btn-sm btn-outline" id="histPdfBtn" type="button">PDF</button>
+        <button class="btn btn-sm btn-navy" id="histQueueBtn" type="button">Queue</button>
       </div>
-      <div class="chart" id="mainChart"><div class="empty-chart">Loading...</div></div>
+    </div>
+
+    <div class="hist-search">
+      <input id="histSearch" type="text" placeholder="Search token number..." autocomplete="off">
+      <button class="btn btn-sm btn-navy" id="histFiltersBtn" type="button">Filters</button>
+    </div>
+    <div class="alert" id="histAlert"></div>
+
+    <section class="card filter-panel hidden" id="filterPanel">
+      <div class="filter-row">
+        <span class="filter-label">Status</span>
+        <div class="chips-row" id="statusChips">
+          <button class="chip on" data-status="served" type="button">Served</button>
+          <button class="chip" data-status="skipped" type="button">Skipped</button>
+          <button class="chip" data-status="cancelled" type="button">Cancelled</button>
+          <button class="chip" data-status="all" type="button">All</button>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <span class="filter-label">Payment</span>
+        <div class="chips-row">
+          <button class="chip on" type="button" disabled>Both</button>
+          <button class="chip" type="button" disabled>UPI</button>
+          <button class="chip" type="button" disabled>Cash</button>
+          <span class="filter-note">Not recorded yet - comes with the payment setup.</span>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <span class="filter-label">Date range</span>
+        <div class="chips-row" id="rangeChips">
+          <button class="chip on" data-preset="today" type="button">Today</button>
+          <button class="chip" data-preset="yesterday" type="button">Yesterday</button>
+          <button class="chip" data-preset="7" type="button">Last 7 days</button>
+          <button class="chip" data-preset="month" type="button">This month</button>
+        </div>
+        <div class="date-inputs">
+          <input type="date" id="histFrom">
+          <span class="dash">-</span>
+          <input type="date" id="histTo">
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <span class="filter-label">Counts</span>
+        <div class="chips-row" id="countChips">
+          <button class="chip on" data-counts="day" type="button">Selected day</button>
+          <button class="chip" data-counts="range" type="button">Whole range</button>
+        </div>
+        <span class="filter-note">Counts and CSV / PDF exports follow this scope.</span>
+      </div>
+    </section>
+
+    <div class="kpi-strip">
+      <div class="kpi"><span class="label">Tokens</span><b id="kTokens">0</b></div>
+      <div class="kpi"><span class="label">Served</span><b id="kServed">0</b></div>
+      <div class="kpi"><span class="label">Skipped</span><b id="kSkipped">0</b></div>
+      <div class="kpi"><span class="label">Cancelled</span><b id="kCancelled">0</b></div>
+      <div class="kpi"><span class="label">Avg wait</span><b id="kAvgWait">-</b></div>
+    </div>
+
+    <section class="card">
+      <button class="graph-head" id="graphsToggle" type="button">
+        <span id="graphsTitle">Graphs</span>
+        <span class="chev" id="graphsChev">&#9662;</span>
+      </button>
+      <div id="graphsBody">
+        <div class="graph-grid">
+          <div class="graph-box">
+            <div class="graph-head2"><span>Tokens by day &amp; status</span><b id="gTokensTotal">0 total</b></div>
+            <div class="chart" id="statusChart"><div class="empty-chart">No tokens in this range.</div></div>
+            <div class="legend legend-row">
+              <span><i class="lg served"></i>Served</span>
+              <span><i class="lg waiting"></i>Waiting</span>
+              <span><i class="lg skipped"></i>Skipped</span>
+              <span><i class="lg cancelled"></i>Cancelled</span>
+              <span><i class="lg total"></i>Total</span>
+            </div>
+          </div>
+          <div class="graph-box">
+            <div class="graph-head2"><span>Collections by day - UPI + Cash</span><b id="gCollections">&#8377;0</b></div>
+            <div id="collectionsChart"><div class="empty-chart">No collections saved in this range.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="days-head">
+      <div class="label">Days</div>
+      <div class="days-note" id="daysNote">No days in range.</div>
+    </div>
+    <div class="chips-row" id="dayChips"></div>
+
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Token history</div>
+        <div class="queue-count" id="histCount">0 tokens</div>
+      </div>
+      <div class="bulk-bar hidden" id="bulkBar">
+        <span id="bulkCount">0 selected</span>
+        <button class="btn btn-sm btn-danger" id="bulkDeleteBtn" type="button">Delete selected</button>
+        <button class="btn btn-sm btn-ghost" id="bulkClearBtn" type="button">Clear</button>
+      </div>
+      <div id="histTable"><div class="empty-chart">Nothing here yet.</div></div>
+    </section>
+
+    <p class="admin-note" id="histNote">A day is filed when you press Close day. Today is shown live.</p>
+  </div>
+
+  <!-- ================= collections / hisab book ================= -->
+  <div id="collectionPanel" class="hidden">
+
+    <div class="hist-head">
+      <div class="hist-title"><span class="avatar avatar-sm avatar-green">A</span> Daily Hisab Book</div>
+      <div class="hist-actions">
+        <button class="btn btn-sm btn-outline" id="colPdfBtn" type="button">PDF</button>
+        <button class="btn btn-sm btn-outline" id="colCsvBtn" type="button">CSV</button>
+        <button class="btn btn-sm btn-ghost" id="colQueueBtn" type="button">Live queue</button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="queue-head">
+        <div class="label">Tracked token payments</div>
+        <div class="queue-count">Payment date</div>
+      </div>
+      <div class="tracked-top">
+        <div class="tracked-stat">
+          <span class="label">UPI received</span>
+          <b id="tkUpi">&#8377;0</b>
+          <small id="tkUpiNote">All tracked tokens</small>
+        </div>
+        <div class="tracked-stat">
+          <span class="label">Cash received</span>
+          <b id="tkCash">&#8377;0</b>
+          <small id="tkCashNote">Not tracked - &#8377;0</small>
+        </div>
+      </div>
+      <div class="tracked-table" id="trackedTable"></div>
+    </section>
+
+    <div class="three-cards">
+      <div class="kpi"><span class="label">Today's total</span><b id="colKToday">&#8377;0</b><small id="colKTodaySub">UPI &#8377;0 &middot; Cash &#8377;0</small></div>
+      <div class="kpi"><span class="label">This week</span><b id="colKWeek">&#8377;0</b><small id="colKWeekSub">-</small></div>
+      <div class="kpi"><span class="label">This month</span><b id="colKMonth">&#8377;0</b><small id="colKMonthSub">-</small></div>
+    </div>
+
+    <div class="entry-grid">
+      <section class="card">
+        <div class="queue-head">
+          <div class="label">Daily entry</div>
+          <div class="queue-count" id="colEntryNote">One entry per day</div>
+        </div>
+        <div class="entry-form">
+          <div class="entry-row">
+            <label class="col-field"><span>Date</span><input type="date" id="colDate"></label>
+            <button class="btn btn-sm btn-outline" id="colTodayBtn" type="button">Set to today</button>
+          </div>
+          <div class="entry-row two">
+            <label class="col-field"><span>UPI received (&#8377;)</span><input type="number" id="colUpi" min="0" step="1" placeholder="0"></label>
+            <label class="col-field"><span>Cash received (&#8377;)</span><input type="number" id="colCash" min="0" step="1" placeholder="0"></label>
+          </div>
+          <div class="entry-total"><span>Total</span><b id="colEntryTotal">&#8377;0</b></div>
+          <button class="btn btn-serve" id="colSaveBtn" type="button">Save collection</button>
+          <div class="alert" id="colAlert"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="queue-head">
+          <div class="label">Daily Hisab Register</div>
+          <div class="queue-count">Tap any day to view / edit</div>
+        </div>
+        <div class="register" id="colRegister"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <button class="graph-head" id="colAnalyticsHead" type="button">
+        <span>Detailed Charts &amp; Analytics</span>
+        <span class="chev" id="colAnalyticsChev">&#9662;</span>
+      </button>
+      <div id="colAnalyticsBody">
+        <div class="analytics-controls">
+          <label class="col-field"><span>From</span><input type="date" id="colFrom"></label>
+          <label class="col-field"><span>To</span><input type="date" id="colTo"></label>
+          <div class="chips-row" id="colRangeChips">
+            <button class="chip" data-r="week" type="button">Week</button>
+            <button class="chip on" data-r="month" type="button">Month</button>
+            <button class="chip" data-r="year" type="button">Year</button>
+          </div>
+          <div class="chips-row" id="colModeChips">
+            <button class="chip on" data-m="both" type="button">Both</button>
+            <button class="chip" data-m="upi" type="button">UPI</button>
+            <button class="chip" data-m="cash" type="button">Cash</button>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="colResetBtn" type="button">Reset</button>
+        </div>
+
+        <div class="kpi-strip five">
+          <div class="kpi"><span class="label">UPI received</span><b id="aUpi">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Cash received</span><b id="aCash">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Avg / day</span><b id="aAvgDay">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Avg / active day</span><b id="aAvgActive">&#8377;0</b></div>
+          <div class="kpi"><span class="label">Total</span><b id="aTotal">&#8377;0</b></div>
+        </div>
+
+        <div class="analytics-grid">
+          <div class="graph-box span2">
+            <div class="graph-head2"><span>Daily collection trend</span><b id="aTrendTotal"></b></div>
+            <div class="chips-row mini" id="colTrendChips">
+              <button class="chip" data-t="week" type="button">Week</button>
+              <button class="chip on" data-t="month" type="button">Month</button>
+              <button class="chip" data-t="year" type="button">Year</button>
+            </div>
+            <div class="chart" id="colTrendChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Payment mix</span></div>
+            <div class="donut-wrap" id="colMixChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Average by weekday</span></div>
+            <div class="chart" id="colWeekdayChart"></div>
+          </div>
+
+          <div class="graph-box span2">
+            <div class="graph-head2">
+              <span>UPI vs Cash by day</span>
+              <div class="legend"><span><i class="lg upi"></i>UPI</span><span><i class="lg cash"></i>Cash</span></div>
+            </div>
+            <div class="chart" id="colStackChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Trend with 7-day average</span></div>
+            <div class="chart" id="colAvgChart"></div>
+          </div>
+
+          <div class="graph-box">
+            <div class="graph-head2"><span>Month pace</span><b id="colPaceBadge"></b></div>
+            <div class="chart" id="colPaceChart"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="card">
-      <div class="chart-head"><div class="label">Status split</div></div>
-      <div class="donut-wrap" id="donutWrap"><div class="empty-chart">No tokens in this period yet.</div></div>
+      <div class="queue-head">
+        <div class="label">Daily target benchmark</div>
+        <div class="queue-count" id="colTargetNote"></div>
+      </div>
+      <div class="analytics-controls">
+        <div class="chips-row" id="colTargetChips">
+          <button class="chip" data-target="8000" type="button">&#8377;8,000</button>
+          <button class="chip on" data-target="9000" type="button">&#8377;9,000</button>
+          <button class="chip" data-target="10000" type="button">&#8377;10,000</button>
+        </div>
+        <label class="col-field small"><span>Custom</span><input type="number" id="colTargetInput" min="0" step="100" placeholder="target"></label>
+        <div class="chips-row" id="colTargetModeChips">
+          <button class="chip on" data-tm="both" type="button">Both</button>
+          <button class="chip" data-tm="upi" type="button">UPI</button>
+          <button class="chip" data-tm="cash" type="button">Cash</button>
+          <button class="chip" data-tm="tokens" type="button">Total tokens</button>
+        </div>
+      </div>
+      <div id="colBenchTable"></div>
     </section>
 
-    <section class="card">
-      <div class="chart-head"><div class="label">Top dishes</div></div>
-      <div id="topDishes"><div class="empty-chart">No dishes served in this period yet.</div></div>
-    </section>
-
-    <section class="card">
-      <div class="chart-head"><div class="label">Day by day</div><div class="legend" id="histRangeNote"></div></div>
-      <div id="dayTable"><div class="empty-chart">Nothing recorded yet.</div></div>
-    </section>
-
-    <p class="admin-note" id="histNote">History is kept when you press Close day. Today is shown live at the top of the list.</p>
+    <p class="admin-note">Type what you took in UPI and in cash at the end of each day. Every chart below is built from these day entries.</p>
   </div>
 
   <div class="footer" id="stamp">Aunty's Dhaba</div>
@@ -285,6 +533,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=13"></script>
+<script src="/admin.js?v=16"></script>
 </body>
 </html>

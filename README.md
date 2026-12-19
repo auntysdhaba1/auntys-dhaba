@@ -205,19 +205,30 @@ The History tab is a working page of its own:
 - **Delete tokens**: every row has a checkbox (and the header checkbox selects the whole day), then **Delete selected** removes them after a confirm. Each row also has its own **×** button. Deleting works on today's live tokens and on any filed day, and the counts and totals follow immediately.
 - **CSV** downloads a real file (`Date, Token, Status, Order, Total, Issued, Served, Wait`), and **PDF** opens the print dialog with only the history page on it.
 
-## 9. Collections
+## 9. Collections - Daily Hisab Book
 
-A fourth tab, **Collections**, is the day-book for money taken:
+The money side of the shop, in the same shape as a hisab book.
 
-- **Record UPI and cash**: pick the date, type the UPI amount and the cash amount, press **Save day**. Saving the same date again just updates it. The **Today** button jumps back to today and fills in what is already saved.
-- **Four totals** update as you save: today, this week (Monday to Sunday), this month, all time - plus a **UPI / Cash** split.
-- **Three collapsible sections**, each with its own chart and table:
-  - **By day** - the last 14 days, with a stacked bar per day (navy = UPI, green = cash) and a dashed total line, then a table you can delete rows from.
-  - **By week** - the same chart grouped Monday to Sunday.
-  - **By month** - grouped by calendar month.
-- Weekly and monthly totals are calculated from the day entries, so you only ever type the day once.
+**Tracked token payments** - two headline numbers (UPI received, cash received) and a scrollable day-by-day table: date, UPI, cash, tokens. Tap a row to load that day into the entry form.
 
-Collections are independent of the queue: they are your record of takings, not a calculation from tokens.
+**Three summary cards** - today's total (with the UPI/cash split), this week (Mon-Sun, with the dates), this month (with the dates).
+
+**Daily entry** - pick the date, type UPI and cash, watch the **Total** add up, press **Save collection**. Saving the same date again updates it. The **Daily Hisab Register** on the right lists every saved day with its total - tap one to view or edit it.
+
+**Detailed Charts & Analytics** (collapsible):
+
+- Range: From / To dates, **Week / Month / Year** presets, **Both / UPI / Cash**, and Reset.
+- Five numbers: UPI received, Cash received, Avg / day, Avg / active day, Total. The last three follow the Both/UPI/Cash switch.
+- **Daily collection trend** - area chart of the selected range, with its own Week / Month / Year switch.
+- **Payment mix** - donut of UPI vs cash with percentages.
+- **Average by weekday** - one bar per weekday (Mon-Sun), so you can see your strongest day.
+- **UPI vs Cash by day** - stacked bars for the last 31 days.
+- **Trend with 7-day average** - the daily line plus a dashed 7-day moving average.
+- **Month pace** - cumulative this month against last month, with a "+₹x (+y%)" badge.
+
+**Daily target benchmark** - pick a target (₹8,000 / ₹9,000 / ₹10,000 or type your own) and a measure (Both / UPI / Cash / Total tokens). Every day is then drawn as a bar from the centre: **red to the left when below target, green to the right when above**, with the amount, an Above/Below label, and how the day compares with the day before (↑/↓).
+
+**CSV** exports every day (Date, UPI, Cash, Total) and **PDF** prints the page on its own.
 
 ## 10. Files
 
