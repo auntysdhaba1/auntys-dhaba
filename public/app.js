@@ -11,6 +11,7 @@
     liveDot: document.getElementById('liveDot'),
     liveText: document.getElementById('liveText'),
     scanCard: document.getElementById('scanCard'),
+    pausedCard: document.getElementById('pausedCard'),
     myCard: document.getElementById('myCard'),
     myLabel: document.getElementById('myLabel'),
     myNumber: document.getElementById('myNumber'),
@@ -145,6 +146,67 @@
     el.getCard.className = 'action-bar' + (on ? '' : ' hidden');
   }
 
+  /* ---------- "it's your turn" alert: beep, buzz, notification ---------- */
+
+  var audioCtx = null;
+  var lastStatusSeen = null;
+  var alertsWanted = false;
+
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+  }
+
+  function chime() {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      [880, 1174, 880].forEach(function (freq, i) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        var start = t + i * 0.24;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.28, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.24);
+      });
+    } catch (e) {}
+  }
+
+  function pushNote(title, body) {
+    try {
+      if (window.Notification && Notification.permission === 'granted') {
+        new Notification(title, { body: body, tag: 'dhaba-token' });
+      }
+    } catch (e) {}
+  }
+
+  function askForAlerts() {
+    try {
+      if (window.Notification && Notification.permission === 'default') {
+        Notification.requestPermission().then(function (p) {
+          alertsWanted = (p === 'granted');
+        });
+      }
+    } catch (e) {}
+  }
+
+  function fireTurnAlert(mine) {
+    if (navigator.vibrate) navigator.vibrate([220, 120, 220, 120, 380]);
+    chime();
+    pushNote('Token #' + mine.number + ' - it is your turn', "Aunty's Dhaba: please come to the counter now.");
+  }
+
   function showAlert(msg) {
     if (!msg) { el.alertBox.className = 'alert'; el.alertBox.textContent = ''; return; }
     el.alertBox.className = 'alert show';
@@ -271,7 +333,7 @@
     } else {
       el.getHint.textContent = total > 0
         ? 'These dishes will be added to your token. Pay at the counter.'
-        : 'Pick the extra dishes you want to add.';
+        : 'We will beep your phone when it is your turn. Add more dishes if you want.';
     }
     if (count === 0 && mode === 'get') el.getBtn.disabled = true;
     paintRotiNote();
@@ -345,6 +407,7 @@
     if (!state || !state.ok) return;
 
     el.stamp.textContent = "Aunty's Dhaba  \u00b7  " + state.stamp;
+    el.pausedCard.className = 'card paused-card hidden';
 
     if (state.nowServing) {
       el.nowNumber.textContent = '#' + state.nowServing;
@@ -358,7 +421,8 @@
       el.nowSub.textContent = state.isOpen ? 'Nobody is being served yet' : 'Closed for today';
     }
 
-    setLive(!!state.isOpen, state.isOpen ? 'Live' : 'Closed');
+    var paused = !!state.paused;
+    setLive(state.isOpen && !paused, !state.isOpen ? 'Closed' : (paused ? 'Paused' : 'Live'));
 
     // the scanned code is good for today only
     if (state.scanOk) {
@@ -400,6 +464,7 @@
 
       if (mine.status === 'serving') {
         el.myAhead.innerHTML = '<strong>It is your turn.</strong> Please come to the counter now.';
+        if (lastStatusSeen !== null && lastStatusSeen !== 'serving') fireTurnAlert(mine);
       } else if (mine.status === 'waiting') {
         el.myAhead.innerHTML = mine.ahead > 0
           ? '<strong>' + mine.ahead + '</strong> ' +
@@ -414,9 +479,28 @@
       }
       renderOrder(mine);
       renderReceipt(mine);
+      lastStatusSeen = mine.status;
     } else {
+      lastStatusSeen = null;
       el.receipt.className = 'receipt hidden';
       el.myCard.className = 'card my-card hidden';
+    }
+
+    /* ---- counter paused: no new orders, the queue is kept ---- */
+    if (state.isOpen && paused) {
+      el.pausedCard.className = 'card paused-card';
+      el.scanCard.className = 'card scan-card hidden';
+      el.menuCard.className = 'card hidden';
+      setBar(true);
+      mode = 'none';
+      el.getBtn.disabled = true;
+      el.getBtn.removeAttribute('data-open');
+      el.getBtn.textContent = 'Ordering paused';
+      el.getHint.textContent = mine
+        ? 'You can add dishes when the counter resumes. Your token stays as it is.'
+        : 'Please wait a moment - ordering will open again shortly.';
+      showAlert('');
+      return;
     }
 
     /* ---- scan gate / closed ---- */
@@ -511,6 +595,10 @@
     if (busy) return;
     var items = pickedItems();
     if (!items.length) return;
+
+    // a tap is a user gesture: unlock sound and ask for notification permission
+    ensureAudio();
+    askForAlerts();
 
     busy = true;
     el.getBtn.disabled = true;

@@ -204,6 +204,38 @@ body { min-height: 100vh; }
 
 .header-actions { display: flex; gap: 8px; justify-self: end; }
 
+.btn-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #b3261e;
+  background: #fff;
+  border: 1.5px solid #f0bdb7;
+  border-radius: 999px;
+  padding: 10px 16px;
+  min-height: 42px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.btn-pause:hover { background: #fdf3f2; }
+.btn-pause:active { transform: scale(.985); }
+
+.btn-pause .pause-icon { font-size: 11px; letter-spacing: 1px; line-height: 1; }
+
+.btn-pause.on {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+  box-shadow: 0 6px 16px rgba(47, 143, 91, .25);
+}
+
+.btn-pause.on:hover { background: #2a7f51; }
+
 .dropdown-wrap { position: relative; }
 
 .shop-pill,
@@ -391,6 +423,32 @@ body { min-height: 100vh; }
 }
 
 .token-row.serving { border-color: #b9cde3; background: #f7fbff; }
+
+/* order contains a highlighted dish (paneer thali) */
+.token-row.special {
+  border-color: #a9dcbe;
+  background: #f0fbf4;
+  box-shadow: inset 4px 0 0 #2f8f5b;
+}
+
+.paused-card { text-align: center; }
+
+.scan-badge.paused-badge {
+  background: var(--red-soft);
+  color: var(--red);
+  letter-spacing: 0;
+  font-size: 17px;
+}
+
+.shop-pill.paused { border-color: #f2cfcb; background: #fdf3f2; }
+.shop-pill.paused .dot { background: var(--red); }
+
+.pill.special {
+  background: #e6f7ec;
+  color: #1f7a4d;
+  border-color: #a9dcbe;
+  font-weight: 800;
+}
 .token-row.muted { opacity: .72; }
 
 .token-num {
@@ -977,8 +1035,9 @@ body.customer .wrap { padding-bottom: 180px; }
 @media (max-width: 720px) {
   .app-header { grid-template-columns: 1fr; gap: 10px; padding: 14px; }
   .clock-pill { justify-self: start; }
-  .header-actions { justify-self: stretch; }
+  .header-actions { justify-self: stretch; flex-wrap: wrap; }
   .shop-pill, .menu-btn { flex: 1; justify-content: center; }
+  .btn-pause { flex: 1 1 100%; justify-content: center; min-height: 46px; font-size: 14.5px; }
   .dropdown { right: 0; left: auto; }
 }
 

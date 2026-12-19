@@ -73,7 +73,8 @@
   }
 
   function submitPin() {
-    pinError.textContent = '';
+    pinError.textContent = 'Unlocking...';
+    pinError.style.color = '#7c8798';
     var value = pin;
     pin = '';
     paintDots();
@@ -85,6 +86,7 @@
       .then(function (r) { return r.json(); })
       .then(function (b) {
         if (!b.ok) {
+          pinError.style.color = '';
           pinError.textContent = b.error === 'too_many'
             ? 'Too many wrong attempts. Try again in 10 minutes.'
             : 'Wrong PIN. Try again.';
@@ -96,20 +98,34 @@
         unlock(b.session);
       })
       .catch(function () {
+        pinError.style.color = '';
         pinError.textContent = 'No internet. Try again.';
       });
+  }
+
+  function pressKey(k) {
+    if (pinScreen.className.indexOf('hidden') !== -1) return;   // only on the PIN screen
+    if (k === 'clear') { pin = ''; paintDots(); pinError.textContent = ''; return; }
+    if (k === 'back') { pin = pin.slice(0, -1); paintDots(); pinError.textContent = ''; return; }
+    if (!/^[0-9]$/.test(k)) return;
+    if (pin.length >= 4) return;
+    pin += k;
+    paintDots();
+    // unlock the moment the fourth digit is in - no button to press
+    if (pin.length === 4) submitPin();
   }
 
   keypad.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-k]');
     if (!btn) return;
-    var k = btn.getAttribute('data-k');
-    if (k === 'clear') { pin = ''; paintDots(); return; }
-    if (k === 'back') { pin = pin.slice(0, -1); paintDots(); return; }
-    if (pin.length >= 4) return;
-    pin += k;
-    paintDots();
-    if (pin.length === 4) setTimeout(submitPin, 120);
+    pressKey(btn.getAttribute('data-k'));
+  });
+
+  // typing 2030 on a keyboard unlocks it too
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { pin = ''; paintDots(); return; }
+    if (e.key === 'Backspace') { pressKey('back'); return; }
+    if (/^[0-9]$/.test(e.key)) pressKey(e.key);
   });
 
   /* ------------------------------------------------------------------ */
@@ -188,6 +204,7 @@
   function renderRow(t) {
     var row = document.createElement('div');
     row.className = 'token-row' + (t.status === 'serving' ? ' serving' : '') +
+      (t.special ? ' special' : '') +
       (t.status === 'served' || t.status === 'skipped' || t.status === 'cancelled' ? ' muted' : '');
 
     var num = document.createElement('div');
@@ -198,6 +215,13 @@
     var meta = document.createElement('div');
     meta.className = 'token-meta';
     meta.appendChild(statusPill(t.status));
+    if (t.special) {
+      var sp = document.createElement('span');
+      sp.className = 'pill special';
+      sp.textContent = '\u2605 Paneer';
+      sp.style.marginLeft = '6px';
+      meta.appendChild(sp);
+    }
     var time = document.createElement('div');
     time.className = 'token-time';
     time.textContent = 'in at ' + fmtTime(t.createdAt);
@@ -251,15 +275,23 @@
 
     /* header: shop status + date */
     var pill = $('shopPill');
-    pill.className = 'shop-pill' + (state.isOpen ? '' : ' paused');
-    $('shopPillLabel').textContent = state.isOpen ? 'Shop: Open' : 'Shop: Paused';
-    $('shopStateNote').textContent = state.isOpen
-      ? 'Open - QR accepting tokens'
-      : 'Paused - QR not accepting tokens';
+    var off = !state.isOpen || state.paused;
+    pill.className = 'shop-pill' + (off ? ' paused' : '');
+    $('shopPillLabel').textContent = !state.isOpen ? 'Shop: Closed' : (state.paused ? 'Shop: Paused' : 'Shop: Open');
+    $('shopStateNote').textContent = !state.isOpen
+      ? 'Closed for today - press Open shop'
+      : (state.paused ? 'Paused - QR not accepting orders' : 'Open - QR accepting orders');
     $('shopMeta').textContent = state.counters.waiting + ' waiting \u00b7 ' + fmtDay(state.day);
-    $('shopResumeBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
-    $('shopOpenBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
-    $('shopCloseBtn').className = 'dropdown-item' + (state.isOpen ? '' : ' hidden');
+
+    var show = function (id, on) { $(id).className = 'dropdown-item' + (on ? '' : ' hidden'); };
+    var pauseBtn = $('pauseToggleBtn');
+    pauseBtn.className = 'btn-pause' + (state.paused ? ' on' : '') + (state.isOpen ? '' : ' hidden');
+    $('pauseToggleLabel').textContent = state.paused ? 'Resume QR' : 'Pause QR';
+    $('pauseIcon').innerHTML = state.paused ? '&#9654;' : '&#10074;&#10074;';
+    show('shopPauseBtn', state.isOpen && !state.paused);
+    show('shopResumeBtn', state.isOpen && state.paused);
+    show('shopOpenBtn', !state.isOpen);
+    show('shopCloseBtn', state.isOpen);
 
     /* now serving */
     if (state.nowServing) {
@@ -324,6 +356,9 @@
     } else if (!state.isOpen) {
       banner.className = 'banner';
       banner.textContent = 'The counter is closed. Press the green "Open Shop" button above to start today\'s queue.';
+    } else if (state.paused) {
+      banner.className = 'banner';
+      banner.textContent = 'Ordering is paused - the QR is not taking new orders. The queue below is kept exactly as it is. Press the green "Resume QR" button at the top to take orders again.';
     } else {
       banner.className = 'banner hidden';
     }
@@ -383,12 +418,15 @@
   /* ------------------------------------------------------------------ */
 
   var confirmCb = null;
+  var toastMode = false;
 
   function askConfirm(title, text, yesLabel, cb) {
     $('confirmTitle').textContent = title;
     $('confirmText').textContent = text;
     $('confirmYes').textContent = yesLabel || 'Yes';
     confirmCb = cb;
+    toastMode = false;
+    $('confirmNo').classList.remove('hidden');
     $('confirmModal').className = 'modal-backdrop';
   }
 
@@ -399,6 +437,7 @@
 
   $('confirmYes').addEventListener('click', function () {
     $('confirmModal').className = 'modal-backdrop hidden';
+    if (toastMode) { toastMode = false; $('confirmNo').classList.remove('hidden'); }
     var cb = confirmCb;
     confirmCb = null;
     if (cb) cb();
@@ -406,8 +445,8 @@
 
   function toast(msg) {
     askConfirm('Heads up', msg, 'OK', null);
+    toastMode = true;
     $('confirmNo').classList.add('hidden');
-    setTimeout(function () { $('confirmNo').classList.remove('hidden'); }, 60);
   }
 
   /* ------------------------------------------------------------------ */
@@ -525,6 +564,26 @@
     });
   });
 
+  $('shopPauseBtn').addEventListener('click', function () {
+    api('/api/admin/pause', 'POST', { paused: true }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        closeDropdowns();
+        menuAlert('QR paused - customers cannot order. The queue is untouched.', true);
+      }
+    });
+  });
+
+  $('shopResumeBtn').addEventListener('click', function () {
+    api('/api/admin/pause', 'POST', { paused: false }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        closeDropdowns();
+        menuAlert('QR live again - customers can order.', true);
+      }
+    });
+  });
+
   $('shopRotateBtn').addEventListener('click', function () {
     askConfirm('Rotate the QR code?',
       'The code inside the QR changes and any sheet printed before this stops working. Print a fresh one after.',
@@ -547,6 +606,21 @@
   $('menuPrintQr').addEventListener('click', function () {
     closeDropdowns();
     $('qrBtn').click();
+  });
+
+  $('pauseToggleBtn').addEventListener('click', function () {
+    if (busy) return;
+    var toPause = !(lastState && lastState.paused);
+    busy = true;
+    api('/api/admin/pause', 'POST', { paused: toPause }).then(function (res) {
+      busy = false;
+      if (res.body && res.body.ok) {
+        render(res.body);
+        menuAlert(toPause
+          ? 'QR paused - customers cannot order. The queue is untouched.'
+          : 'QR live again - customers can order.', true);
+      }
+    }).catch(function () { busy = false; });
   });
 
   $('menuCloseDay').addEventListener('click', function () {
@@ -648,6 +722,14 @@
         if (res.body && res.body.ok) {
           render(res.body);
           menuAlert(dish.isRoti ? 'Removed from the roti count.' : 'Counted towards the roti limit.', true);
+        }
+      });
+    }));
+    actions.appendChild(actionBtn(dish.highlight ? 'Highlight \u2713' : 'Highlight', dish.highlight ? 'btn-serve' : '', function () {
+      api('/api/admin/menu/update', 'POST', { id: dish.id, highlight: !dish.highlight }).then(function (res) {
+        if (res.body && res.body.ok) {
+          render(res.body);
+          menuAlert(dish.highlight ? 'No longer highlighted.' : 'Orders with this dish now show green in the queue.', true);
         }
       });
     }));

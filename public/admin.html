@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#3d5a80">
 <meta name="robots" content="noindex, nofollow">
 <title>Aunty's Dhaba - Counter Admin</title>
-<link rel="stylesheet" href="/style.css?v=10">
+<link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body>
 
@@ -57,6 +57,11 @@
     <div class="clock-pill" id="clock">--:--:--</div>
 
     <div class="header-actions">
+      <button class="btn-pause" id="pauseToggleBtn" type="button">
+        <span class="pause-icon" id="pauseIcon">&#10074;&#10074;</span>
+        <span id="pauseToggleLabel">Pause QR</span>
+      </button>
+
       <div class="dropdown-wrap">
         <button class="shop-pill" id="shopPill" type="button">
           <span class="dot" id="shopDot"></span>
@@ -66,6 +71,7 @@
         <div class="dropdown hidden" id="shopMenu">
           <div class="dropdown-head">Shop controls</div>
           <div class="dropdown-note" id="shopStateNote">Open - QR accepting</div>
+          <button class="dropdown-item" id="shopPauseBtn" type="button">Pause QR</button>
           <button class="dropdown-item" id="shopResumeBtn" type="button">Resume QR</button>
           <button class="dropdown-item" id="shopRotateBtn" type="button">Rotate QR</button>
           <button class="dropdown-item" id="shopCloseBtn" type="button">Close shop for today</button>
@@ -283,6 +289,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=10"></script>
+<script src="/admin.js?v=14"></script>
 </body>
 </html>
