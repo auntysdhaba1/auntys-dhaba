@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.7.2';
-const BUILD_TIME = '20 Dec 2026, 9:45 pm IST';
+const APP_VERSION = 'v2.8.0';
+const BUILD_TIME = '21 Dec 2026, 9:20 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -750,6 +750,39 @@ async function handle(req, res) {
         state.collections = state.collections.filter(c => c.upi > 0 || c.cash > 0);
         saveState();
         return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/collection/import') {
+        const rows = Array.isArray(body.rows) ? body.rows : [];
+        if (!rows.length) {
+          return sendJson(res, 400, { ok: false, error: 'no_rows', message: 'That file had no day rows in it.' });
+        }
+        if (rows.length > 2000) {
+          return sendJson(res, 400, { ok: false, error: 'too_many', message: 'Please import at most 2000 days at a time.' });
+        }
+
+        let imported = 0;
+        let skipped = 0;
+        rows.forEach(r => {
+          const day = String((r && r.day) || '');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { skipped++; return; }
+          const upi = Math.max(0, Math.round((Number(r.upi) || 0) * 100) / 100);
+          const cash = Math.max(0, Math.round((Number(r.cash) || 0) * 100) / 100);
+          if (!upi && !cash) { skipped++; return; }
+          let rec = state.collections.find(c => c.day === day);
+          if (!rec) {
+            rec = { day: day, upi: 0, cash: 0 };
+            state.collections.push(rec);
+          }
+          rec.upi = upi;
+          rec.cash = cash;
+          rec.updatedAt = new Date().toISOString();
+          imported++;
+        });
+
+        state.collections = state.collections.filter(c => c.upi > 0 || c.cash > 0);
+        saveState();
+        return sendJson(res, 200, Object.assign(adminState(), { imported: imported, skipped: skipped }));
       }
 
       if (p === '/api/admin/collection/delete') {

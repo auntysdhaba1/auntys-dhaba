@@ -391,6 +391,23 @@
           </div>
           <div class="entry-total"><span>Total</span><b id="colEntryTotal">&#8377;0</b></div>
           <button class="btn btn-serve" id="colSaveBtn" type="button">Save collection</button>
+
+          <div class="upload-box">
+            <div class="upload-head">
+              <span class="label">Upload old days</span>
+              <span class="upload-hint">Excel (.xlsx) or CSV with columns Date, UPI, Cash</span>
+            </div>
+            <input type="file" id="colFile" accept=".xlsx,.xls,.csv" class="hidden">
+            <button class="btn btn-sm btn-outline" id="colUploadBtn" type="button">Upload Excel file</button>
+            <div class="upload-preview hidden" id="colPreview">
+              <div id="colPreviewText"></div>
+              <div class="upload-actions">
+                <button class="btn btn-sm btn-serve" id="colImportBtn" type="button">Import</button>
+                <button class="btn btn-sm btn-ghost" id="colCancelImportBtn" type="button">Cancel</button>
+              </div>
+            </div>
+          </div>
+
           <div class="alert" id="colAlert"></div>
         </div>
       </section>
@@ -535,6 +552,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=17"></script>
+<script src="/admin.js?v=18"></script>
 </body>
 </html>

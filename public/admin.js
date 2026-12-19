@@ -2028,14 +2028,15 @@
     $('colBenchNote').textContent = 'Every day in the range, measured against ' +
       (colTargetMode === 'tokens' ? colTarget + ' tokens' : inr(colTarget)) + ' a day.';
 
-    var list = rows.slice().reverse();
+    /* only days that actually have a figure - a day with no entry is not "below target" */
+    var list = rows.filter(function (r) { return seriesValue(r, colTargetMode) > 0; }).reverse();
     var shown = colBenchAll ? list : list.slice(0, 10);
     $('colBenchMore').className = 'btn btn-sm btn-ghost bench-more' + (list.length > 10 ? '' : ' hidden');
     $('colBenchMore').textContent = colBenchAll
       ? 'Show fewer rows'
       : 'Show all ' + list.length + ' rows';
     var values = list.map(function (r) { return seriesValue(r, colTargetMode); });
-    if (!rows.length || !values.some(function (v) { return v > 0; })) {
+    if (!rows.length || !list.length) {
       emptyChart(box, 'No collections in this range yet - save a day above and it appears here.');
       return;
     }
@@ -2074,13 +2075,13 @@
         bar.style.right = '50%';
         bar.style.width = widthPct + '%';
       }
+      if (widthPct >= 14) {
+        var val = document.createElement('span');
+        val.className = 'bench-val';
+        val.textContent = colTargetMode === 'tokens' ? String(v) : inr(v);
+        bar.appendChild(val);
+      }
       track.appendChild(bar);
-
-      var amt = document.createElement('span');
-      amt.className = 'bench-amt ' + (above ? 'above' : 'below');
-      amt.textContent = colTargetMode === 'tokens' ? String(v) : inr(v);
-      amt.style[above ? 'left' : 'right'] = 'calc(' + (50 + widthPct) + '% + 6px)';
-      track.appendChild(amt);
 
       var label = document.createElement('span');
       label.className = 'bench-label ' + (above ? 'above' : 'below');
@@ -2256,6 +2257,193 @@
   });
 
   $('colQueueBtn').addEventListener('click', function () { showTab('queue'); });
+
+  /* ---------- upload an Excel / CSV of past days ---------- */
+
+  var pendingRows = null;
+
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = '/vendor/xlsx.full.min.js?v=1';
+      sc.onload = function () { resolve(); };
+      sc.onerror = function () { reject(new Error('lib')); };
+      document.head.appendChild(sc);
+    });
+  }
+
+  function pad2(v) { return String(v).padStart(2, '0'); }
+
+  function parseDay(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+    if (typeof v === 'number' && v > 20000 && v < 60000) {
+      return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10);
+    }
+    var str = String(v).trim();
+    var m = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (m) return m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]);
+    m = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+    if (m) {
+      var y = m[3].length === 2 ? '20' + m[3] : m[3];
+      return y + '-' + pad2(m[2]) + '-' + pad2(m[1]);
+    }
+    m = str.match(/^(\d{1,2})[\s-]([A-Za-z]{3,})[\s-](\d{2,4})$/);
+    if (m) {
+      var idx = MONTHS.map(function (x) { return x.toLowerCase(); }).indexOf(m[2].slice(0, 3).toLowerCase());
+      if (idx > -1) {
+        var yy = m[3].length === 2 ? '20' + m[3] : m[3];
+        return yy + '-' + pad2(idx + 1) + '-' + pad2(m[1]);
+      }
+    }
+    var t = Date.parse(str);
+    if (!isNaN(t)) return new Date(t).toISOString().slice(0, 10);
+    return '';
+  }
+
+  function parseMoney(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    var clean = String(v).replace(/[^0-9.\-]/g, '');
+    var n = parseFloat(clean);
+    return isFinite(n) ? n : 0;
+  }
+
+  function rowsFromSheet(matrix) {
+    if (!matrix || !matrix.length) return { rows: [], skipped: 0 };
+
+    var headerIdx = -1;
+    var cols = { day: 0, upi: 1, cash: 2 };
+    for (var r = 0; r < Math.min(6, matrix.length); r++) {
+      var cells = matrix[r].map(function (c) { return String(c == null ? '' : c).toLowerCase(); });
+      var dIdx = cells.findIndex(function (c) { return /^(date|day|din|tarikh|date of sale)/.test(c); });
+      if (dIdx > -1) {
+        headerIdx = r;
+        cols.day = dIdx;
+        var uIdx = cells.findIndex(function (c) { return /upi|online|gpay|phonepe|paytm/.test(c); });
+        var cIdx = cells.findIndex(function (c) { return /cash|nakad/.test(c); });
+        cols.upi = uIdx > -1 ? uIdx : (dIdx === 0 ? 1 : 0);
+        cols.cash = cIdx > -1 ? cIdx : (cols.upi === 1 ? 2 : cols.upi + 1);
+        break;
+      }
+    }
+
+    var startRow = headerIdx > -1 ? headerIdx + 1 : 0;
+    var byDay = {};
+    var skipped = 0;
+
+    for (var i = startRow; i < matrix.length; i++) {
+      var row = matrix[i] || [];
+      if (!row.length) continue;
+      var day = parseDay(row[cols.day]);
+      if (!day) { if (String(row.join('')).trim()) skipped++; continue; }
+      var upi = parseMoney(row[cols.upi]);
+      var cash = parseMoney(row[cols.cash]);
+      if (upi <= 0 && cash <= 0) { skipped++; continue; }
+      byDay[day] = { day: day, upi: Math.max(0, upi), cash: Math.max(0, cash) };
+    }
+
+    return { rows: Object.keys(byDay).sort().map(function (k) { return byDay[k]; }), skipped: skipped };
+  }
+
+  function showPreview(parsed, fileName) {
+    pendingRows = parsed.rows;
+    var box = $('colPreview');
+    var txt = $('colPreviewText');
+
+    if (!parsed.rows.length) {
+      box.className = 'upload-preview';
+      txt.textContent = 'No usable rows found in ' + fileName +
+        '. The file needs a Date column and UPI / Cash columns.';
+      $('colImportBtn').className = 'btn btn-sm btn-serve hidden';
+      return;
+    }
+
+    var upi = parsed.rows.reduce(function (n, r) { return n + r.upi; }, 0);
+    var cash = parsed.rows.reduce(function (n, r) { return n + r.cash; }, 0);
+    var first = parsed.rows[0].day;
+    var last = parsed.rows[parsed.rows.length - 1].day;
+
+    box.className = 'upload-preview';
+    $('colImportBtn').className = 'btn btn-sm btn-serve';
+    txt.innerHTML = '<b>' + parsed.rows.length + ' day' + (parsed.rows.length === 1 ? '' : 's') + '</b> found in ' +
+      fileName + ' &middot; ' + dayLabel(first) + ' to ' + dayLabel(last) + '<br>' +
+      'UPI ' + inr(upi) + ' &middot; Cash ' + inr(cash) + ' &middot; Total ' + inr(upi + cash) +
+      (parsed.skipped ? '<br>' + parsed.skipped + ' row(s) skipped (no date or zero amount)' : '') +
+      '<br><small>Days already saved will be replaced by the file.</small>';
+  }
+
+  $('colUploadBtn').addEventListener('click', function () {
+    $('colFile').click();
+  });
+
+  $('colFile').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    colFlash('Reading ' + file.name + '...', true);
+
+    loadXlsx().then(function () {
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var wb = XLSX.read(new Uint8Array(reader.result), { type: 'array', cellDates: true });
+          var ws = wb.Sheets[wb.SheetNames[0]];
+          var matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+          showPreview(rowsFromSheet(matrix), file.name);
+          colFlash('');
+        } catch (err) {
+          colFlash('Could not read that file. Save it as .xlsx or .csv and try again.');
+        }
+      };
+      reader.onerror = function () { colFlash('Could not read that file.'); };
+      reader.readAsArrayBuffer(file);
+    }).catch(function () {
+      colFlash('Could not load the spreadsheet reader. Check your internet and try again.');
+    });
+
+    e.target.value = '';
+  });
+
+  $('colCancelImportBtn').addEventListener('click', function () {
+    pendingRows = null;
+    $('colPreview').className = 'upload-preview hidden';
+    $('colFile').value = '';
+  });
+
+  $('colImportBtn').addEventListener('click', function () {
+    if (!pendingRows || !pendingRows.length) return;
+    var rows = pendingRows;
+    $('colImportBtn').disabled = true;
+    api('/api/admin/collection/import', 'POST', { rows: rows }).then(function (res) {
+      $('colImportBtn').disabled = false;
+      if (res.body && res.body.ok) {
+        render(res.body);
+        pendingRows = null;
+        $('colPreview').className = 'upload-preview hidden';
+
+        /* widen the analytics range so the imported days are on the charts */
+        var days = rows.map(function (r) { return r.day; }).sort();
+        if (days.length) {
+          var today = istToday();
+          if (!colFrom || days[0] < colFrom) colFrom = days[0];
+          if (!colTo || days[days.length - 1] > colTo) colTo = days[days.length - 1];
+          if (colTo > today) colTo = today;
+          $('colFrom').value = colFrom;
+          $('colTo').value = colTo;
+        }
+
+        reloadColRange(function () { renderCollections(); });
+        colFlash('Imported ' + res.body.imported + ' day' + (res.body.imported === 1 ? '' : 's') +
+          (res.body.skipped ? ' - ' + res.body.skipped + ' row(s) skipped' : '') + '.', true);
+      } else {
+        colFlash((res.body && res.body.message) || 'Import failed.');
+      }
+    }).catch(function () {
+      $('colImportBtn').disabled = false;
+      colFlash('No internet. Try again.');
+    });
+  });
 
   $('colCsvBtn').addEventListener('click', function () {
     var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? -1 : 1; });
