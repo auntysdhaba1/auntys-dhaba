@@ -2089,7 +2089,19 @@
     });
   }
 
+  /**
+   * Auto target = the money taken divided by the number of days in the range
+   * (calendar days, so empty days count as zero). That is the figure a shop
+   * owner means by "average per day".
+   */
   function autoTarget(rows) {
+    if (!rows.length) return 0;
+    var sum = rows.reduce(function (n, r) { return n + r.total; }, 0);
+    if (!sum) return 0;
+    return Math.round((sum / rows.length) / 100) * 100;
+  }
+
+  function autoTargetActive(rows) {
     var withData = rows.filter(function (r) { return r.total > 0; });
     if (!withData.length) return 0;
     var sum = withData.reduce(function (n, r) { return n + r.total; }, 0);
@@ -2103,9 +2115,18 @@
     var target = colTargetAuto ? autoTarget(rows) : colTarget;
     var targetText = colTargetMode === 'tokens' ? target + ' tokens' : inr(target);
 
+    var totalInRange = rows.reduce(function (n, r) { return n + r.total; }, 0);
+    var activeDays = rows.filter(function (r) { return r.total > 0; }).length;
+
     $('colTargetNote').textContent = 'Target ' + targetText + ' per day' + (colTargetAuto ? ' (auto)' : '');
-    $('colBenchNote').textContent = 'Every day in the range, measured against ' + targetText + ' a day' +
-      (colTargetAuto ? ' - the target is the average of the days shown.' : '.');
+    $('colBenchNote').textContent = colTargetAuto
+      ? 'Auto target: ' + inr(totalInRange) + ' over ' + rows.length + ' day' + (rows.length === 1 ? '' : 's') +
+        ' = ' + inr(rows.length ? totalInRange / rows.length : 0) + ' a day' +
+        (activeDays && activeDays < rows.length
+          ? ' (counting only the ' + activeDays + ' day' + (activeDays === 1 ? '' : 's') + ' with takings: ' +
+            inr(totalInRange / activeDays) + ' a day)'
+          : '')
+      : 'Every day in the range, measured against ' + targetText + ' a day.';
 
     /* only days that actually have a figure - a day with no entry is not "below target" */
     var list = rows.filter(function (r) { return seriesValue(r, colTargetMode) > 0; }).reverse();
@@ -2319,7 +2340,15 @@
     else { colFrom = today.slice(0, 4) + '-01-01'; colTo = today; }
     $('colFrom').value = colFrom;
     $('colTo').value = colTo;
-    reloadColRange(function () { renderCollections(); });
+    /* keep the benchmark on the same window unless the admin set its dates by hand */
+    benchFrom = colFrom;
+    benchTo = colTo;
+    $('benchFrom').value = benchFrom;
+    $('benchTo').value = benchTo;
+    benchHistRows = null;
+    reloadColRange(function () {
+      loadBenchRange(function () { renderCollections(); });
+    });
   });
 
   $('colModeChips').addEventListener('click', function (e) {
