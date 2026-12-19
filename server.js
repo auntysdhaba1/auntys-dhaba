@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.4.2';
-const BUILD_TIME = '19 Dec 2026, 8:45 pm IST';
+const APP_VERSION = 'v2.5.0';
+const BUILD_TIME = '20 Dec 2026, 10:15 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -138,7 +138,7 @@ function counters() {
 /** Mark the current token served (if any) and hand the counter to the next waiting one. */
 function advance() {
   const cur = currentToken();
-  if (cur) { cur.status = 'served'; cur.updatedAt = new Date().toISOString(); }
+  if (cur) { cur.status = 'served'; cur.servedAt = new Date().toISOString(); cur.updatedAt = cur.servedAt; }
   const next = state.tokens.filter(t => t.status === 'waiting').sort(byNumber)[0] || null;
   if (next) {
     next.status = 'serving';
@@ -278,6 +278,30 @@ function historyRows() {
     rows.unshift(summariseTokens(state.tokens, state.day, { live: true }));
   }
   return rows;
+}
+
+/** Flat list of token records for a date range (newest day first). */
+function historyTokenRows(from, to) {
+  const out = [];
+  const push = (list, day, live) => {
+    if (!day || (from && day < from) || (to && day > to)) return;
+    for (const t of list || []) {
+      out.push({
+        day: day,
+        live: !!live,
+        number: t.number,
+        status: t.status,
+        total: Number(t.total) || 0,
+        special: !!t.special,
+        items: (t.items || []).map(i => ({ name: i.name, qty: i.qty, price: i.price })),
+        createdAt: t.createdAt || null,
+        servedAt: t.servedAt || null
+      });
+    }
+  };
+  push(state.tokens, state.day, true);
+  for (const rec of state.history) push(rec.tokens, rec.day, false);
+  return out;
 }
 
 function adminState() {
@@ -579,10 +603,16 @@ async function handle(req, res) {
     if (p === '/api/admin/state' && method === 'GET') return sendJson(res, 200, adminState());
 
     if (p === '/api/admin/history' && method === 'GET') {
+      const from = url.searchParams.get('from') || '';
+      const to = url.searchParams.get('to') || '';
+      const rows = historyRows().filter(r => (!from || r.day >= from) && (!to || r.day <= to));
       return sendJson(res, 200, {
         ok: true,
         today: businessDate(),
-        rows: historyRows(),
+        from: from,
+        to: to,
+        rows: rows,
+        tokens: historyTokenRows(from, to),
         stamp: STAMP
       });
     }
@@ -606,7 +636,7 @@ async function handle(req, res) {
             advance(); // done -> next customer
           } else {
             const cur = currentToken();
-            if (cur && cur.id !== t.id) { cur.status = 'served'; cur.updatedAt = new Date().toISOString(); }
+            if (cur && cur.id !== t.id) { cur.status = 'served'; cur.servedAt = new Date().toISOString(); cur.updatedAt = cur.servedAt; }
             t.status = 'serving';
             t.updatedAt = new Date().toISOString();
             state.currentTokenId = t.id;
@@ -641,6 +671,7 @@ async function handle(req, res) {
             number: t.number,
             status: t.status,
             special: !!t.special,
+            servedAt: t.servedAt || null,
             total: t.total || 0,
             items: t.items || [],
             createdAt: t.createdAt

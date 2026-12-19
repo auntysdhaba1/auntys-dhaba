@@ -191,25 +191,18 @@ The customer's phone shows a live counter ("Rotis: 3 of 10 (7 left)") which turn
 
 ## 8. Token history
 
-The third admin tab, **History**, shows what the shop has actually done. Pick the range with the chips at the top:
+The History tab is a working page of its own:
 
-| Range | What each bar is | How many bars |
-| --- | --- | --- |
-| **Day** | one calendar day (IST) | last 14 |
-| **Week** | one week, Monday to Sunday | last 12 |
-| **Month** | one month | last 12 |
-| **Year** | one year | last 6 |
-
-On top of the range you get four numbers - **Tokens**, **Revenue**, **Served** and **Lost** (skipped + cancelled) - then three graphics:
-
-- **Tokens & revenue** - bars are tokens issued in each bucket, the orange line is revenue, so you can see a busy Sunday or a weak month at a glance.
-- **Status split** - a donut of Served / Waiting / Skipped / Cancelled with counts and percentages.
-- **Top dishes** - the six best-selling dishes in the range with quantity and money.
-- **Day by day** - a plain table of the last 12 days (tokens, served, revenue) with today highlighted.
-
-**Where the data comes from.** Today's row is live. Everything older is filed when you press **Close Day** - that is what turns the day into a permanent record, so press it at the end of every shift. Up to 400 closed days are kept.
-
-Revenue counts **served** tokens only (skipped and cancelled orders are not money earned), and it uses the price the customer was charged at the time of ordering.
+- **Search** any token number, and **Filters** opens the filter panel.
+- **Status** chips: Served / Skipped / Cancelled / All - they drive the counts, the table and the exports.
+- **Payment** chips (Both / UPI / Cash) are shown but greyed: payment is not recorded yet, so the collections panel says "No collections saved in this range". They switch on as soon as the payment setup is added.
+- **Date range**: Today / Yesterday / Last 7 days / This month, or pick any two dates by hand.
+- **Counts**: *Selected day* or *Whole range* - the five numbers and the CSV/PDF exports follow whichever you pick.
+- **Five numbers**: Tokens, Served, Skipped, Cancelled, Avg wait (issued-to-served, in minutes).
+- **Graphs** (collapsible, with the date range in the title): *Tokens by day & status* - stacked bars for served/skipped/cancelled with a dashed total line - and *Collections by day - UPI + Cash*.
+- **Days**: a chip per day in the range; tap one to see that day's tokens.
+- **Token history table**: token, time, status, the order, the total and the wait, newest first.
+- **CSV** downloads a real file (`Date, Token, Status, Order, Total, Issued, Served, Wait`), and **PDF** opens the print dialog with only the history page on it.
 
 ## 9. Files
 

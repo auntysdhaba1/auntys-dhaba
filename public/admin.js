@@ -852,66 +852,20 @@
   /* ------------------------------------------------------------------ */
 
   var histRows = null;
-  var histRange = 'day';
-  var RANGE_META = {
-    day: { buckets: 14, label: 'last 14 days' },
-    week: { buckets: 12, label: 'last 12 weeks' },
-    month: { buckets: 12, label: 'last 12 months' },
-    year: { buckets: 6, label: 'last 6 years' }
-  };
+  var histTokens = null;
+  var histFrom = '';
+  var histTo = '';
+  var histStatus = 'served';
+  var histCounts = 'day';
+  var histDay = '';
+  var histSearch = '';
+  var graphsOpen = true;
+
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function shortDate(dayStr) {
     var p = String(dayStr).split('-');
     return Number(p[2]) + ' ' + (MONTHS[Number(p[1]) - 1] || '');
-  }
-
-  function bucketKey(dayStr, range) {
-    if (range === 'day') return dayStr;
-    if (range === 'month') return dayStr.slice(0, 7);
-    if (range === 'year') return dayStr.slice(0, 4);
-    var d = new Date(dayStr + 'T00:00:00Z');
-    var dow = (d.getUTCDay() + 6) % 7;           // Monday = 0
-    return new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
-  }
-
-  function bucketLabel(key, range) {
-    if (range === 'day' || range === 'week') return shortDate(key);
-    if (range === 'month') {
-      var p = key.split('-');
-      return MONTHS[Number(p[1]) - 1] + " '" + p[0].slice(2);
-    }
-    return key;
-  }
-
-  function aggregate(range) {
-    var map = {};
-    (histRows || []).forEach(function (r) {
-      var k = bucketKey(r.day, range);
-      var b = map[k];
-      if (!b) {
-        b = map[k] = {
-          key: k, tokens: 0, revenue: 0, served: 0, skipped: 0,
-          cancelled: 0, waiting: 0, days: 0, dishes: {}
-        };
-      }
-      b.tokens += r.total;
-      b.revenue += r.revenue;
-      b.served += r.byStatus.served || 0;
-      b.skipped += r.byStatus.skipped || 0;
-      b.cancelled += r.byStatus.cancelled || 0;
-      b.waiting += (r.byStatus.waiting || 0) + (r.byStatus.serving || 0);
-      b.days += 1;
-      for (var name in r.dishes) {
-        if (!r.dishes.hasOwnProperty(name)) continue;
-        if (!b.dishes[name]) b.dishes[name] = { qty: 0, revenue: 0 };
-        b.dishes[name].qty += r.dishes[name].qty;
-        b.dishes[name].revenue += r.dishes[name].revenue;
-      }
-    });
-    var list = Object.keys(map).sort().map(function (k) { return map[k]; });
-    var keep = RANGE_META[range].buckets;
-    return list.slice(Math.max(0, list.length - keep));
   }
 
   function svgEl(name, attrs) {
@@ -928,239 +882,404 @@
     box.appendChild(d);
   }
 
-  function drawMainChart(buckets) {
-    var box = $('mainChart');
+  function istToday() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  }
+
+  function shiftDay(day, delta) {
+    var d = new Date(day + 'T00:00:00Z');
+    return new Date(d.getTime() + delta * 86400000).toISOString().slice(0, 10);
+  }
+
+  function dayLabel(day) {
+    try {
+      return new Date(day + 'T00:00:00Z').toLocaleDateString('en-IN', {
+        timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'
+      });
+    } catch (e) { return day; }
+  }
+
+  function longDay(day) {
+    try {
+      return new Date(day + 'T00:00:00Z').toLocaleDateString('en-IN', {
+        timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+    } catch (e) { return day; }
+  }
+
+  function applyPreset(preset) {
+    var today = istToday();
+    if (preset === 'today') { histFrom = today; histTo = today; }
+    else if (preset === 'yesterday') { histFrom = shiftDay(today, -1); histTo = histFrom; }
+    else if (preset === '7') { histFrom = shiftDay(today, -6); histTo = today; }
+    else if (preset === 'month') { histFrom = today.slice(0, 8) + '01'; histTo = today; }
+    $('histFrom').value = histFrom;
+    $('histTo').value = histTo;
+  }
+
+  function tokenStatusOk(t) {
+    if (histStatus === 'all') return t.status === 'served' || t.status === 'skipped' || t.status === 'cancelled';
+    return t.status === histStatus;
+  }
+
+  function searchTokens() {
+    var q = histSearch.replace(/\D/g, '');
+    return (histTokens || []).filter(function (t) {
+      if (q && String(t.number).indexOf(q) === -1) return false;
+      return true;
+    });
+  }
+
+  function filteredTokens() {
+    return searchTokens().filter(tokenStatusOk);
+  }
+
+  function scopeTokens() {
+    var list = filteredTokens();
+    if (histCounts === 'range') return list;
+    return list.filter(function (t) { return t.day === histDay; });
+  }
+
+  function waitMinutes(t) {
+    if (!t.createdAt || !t.servedAt) return null;
+    var ms = new Date(t.servedAt) - new Date(t.createdAt);
+    return ms > 0 ? ms / 60000 : null;
+  }
+
+  function sumOf(list, key) {
+    return list.reduce(function (n, t) { return n + (Number(t[key]) || 0); }, 0);
+  }
+
+  /* ---------- drawing ---------- */
+
+  function drawStatusChart(list) {
+    var box = $('statusChart');
     box.textContent = '';
-    if (!buckets.length) {
-      emptyChart(box, 'No tokens recorded for this period yet. Take a token, or press Close Day to file today.');
+    var byDay = {};
+    list.forEach(function (t) {
+      if (!byDay[t.day]) byDay[t.day] = { day: t.day, served: 0, skipped: 0, cancelled: 0, total: 0 };
+      byDay[t.day][t.status] = (byDay[t.day][t.status] || 0) + 1;
+      byDay[t.day].total++;
+    });
+    var days = Object.keys(byDay).sort();
+    if (!days.length) {
+      emptyChart(box, 'No tokens in this range.');
+      $('gTokensTotal').textContent = '0 total';
       return;
     }
-    var W = 360, H = 210, L = 6, R = 6, T = 26, B = 34;
+    $('gTokensTotal').textContent = list.length + ' total';
+
+    var W = 460, H = 230, L = 34, R = 10, T = 14, B = 34;
     var iw = W - L - R, ih = H - T - B;
-    var maxTok = Math.max.apply(null, buckets.map(function (b) { return b.tokens; })) || 1;
-    var maxRev = Math.max.apply(null, buckets.map(function (b) { return b.revenue; })) || 1;
-    var n = buckets.length;
-    var slot = iw / n;
-    var barW = Math.max(6, Math.min(26, slot * 0.6));
+    var max = Math.max.apply(null, days.map(function (d) { return byDay[d].total; })) || 1;
+    max = Math.max(max, 4);
+    var slot = iw / days.length;
+    var barW = Math.max(8, Math.min(34, slot * 0.5));
 
     var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
 
-    [0, 0.5, 1].forEach(function (f) {
-      var y = T + ih - ih * f;
-      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#e6e9ef', 'stroke-width': 1 }));
+    // y grid + labels
+    var steps = 4;
+    for (var i = 0; i <= steps; i++) {
+      var val = Math.round((max / steps) * i);
+      var y = T + ih - (ih * i) / steps;
+      svg.appendChild(svgEl('line', { x1: L, y1: y, x2: W - R, y2: y, stroke: '#eef1f5', 'stroke-width': 1 }));
+      var lab = svgEl('text', { x: L - 8, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: '#98a2b3' });
+      lab.textContent = val;
+      svg.appendChild(lab);
+    }
+
+    var totals = [];
+    days.forEach(function (d, idx) {
+      var b = byDay[d];
+      var cx = L + slot * idx + slot / 2;
+      var bottom = T + ih;
+      var parts = [['served', '#2f8f5b'], ['skipped', '#e0a13c'], ['cancelled', '#c0392b']];
+      parts.forEach(function (p) {
+        var n = b[p[0]] || 0;
+        if (!n) return;
+        var h = (n / max) * ih;
+        bottom -= h;
+        svg.appendChild(svgEl('rect', {
+          x: cx - barW / 2, y: bottom, width: barW, height: h,
+          fill: p[1], rx: 2
+        }));
+      });
+      totals.push([cx, T + ih - (b.total / max) * ih]);
+      var lb = svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 9, fill: '#7c8798' });
+      lb.textContent = shortDate(d);
+      svg.appendChild(lb);
     });
 
-    var linePts = [];
-    buckets.forEach(function (b, i) {
-      var cx = L + slot * i + slot / 2;
-      var h = (b.tokens / maxTok) * ih;
-      var y = T + ih - h;
-      svg.appendChild(svgEl('rect', {
-        x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.tokens ? 2 : 0),
-        rx: Math.min(5, barW / 3), fill: '#3d5a80'
-      }));
-      if (b.tokens && n <= 14) {
-        var t = svgEl('text', {
-          x: cx, y: y - 5, 'text-anchor': 'middle', 'font-size': 9,
-          'font-weight': 700, fill: '#7c8798'
-        });
-        t.textContent = b.tokens;
-        svg.appendChild(t);
-      }
-      linePts.push([cx, T + ih - (b.revenue / maxRev) * ih * 0.92]);
-      // label from the right edge inwards, so the newest bucket always shows and nothing collides
-      var step = Math.max(1, Math.ceil(n / 7));
-      if ((n - 1 - i) % step === 0) {
-        var lb = svgEl('text', {
-          x: cx, y: H - 12, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7c8798'
-        });
-        lb.textContent = bucketLabel(b.key, histRange);
-        svg.appendChild(lb);
-      }
-    });
-
-    var d = linePts.map(function (p, i) {
-      return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
-    }).join(' ');
-    svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#e0913c', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-    linePts.forEach(function (p) {
-      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#e0913c' }));
+    var d2 = totals.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    svg.appendChild(svgEl('path', { d: d2, fill: 'none', stroke: '#3d5a80', 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
+    totals.forEach(function (p) {
+      svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2.4, fill: '#3d5a80' }));
     });
 
     box.appendChild(svg);
   }
 
-  function drawDonut(t) {
-    var wrap = $('donutWrap');
-    wrap.textContent = '';
-    var parts = [
-      { k: 'Served', v: t.served, c: '#1f7a4d' },
-      { k: 'Waiting', v: t.waiting, c: '#e0913c' },
-      { k: 'Skipped', v: t.skipped, c: '#c9a227' },
-      { k: 'Cancelled', v: t.cancelled, c: '#b3261e' }
-    ].filter(function (p) { return p.v > 0; });
-    var total = parts.reduce(function (a, p) { return a + p.v; }, 0);
-    if (!total) {
-      emptyChart(wrap, 'No tokens in this period yet.');
-      return;
-    }
-
-    var R = 58, C = 2 * Math.PI * R;
-    var svg = svgEl('svg', { viewBox: '0 0 150 150' });
-    var off = 0;
-    parts.forEach(function (p) {
-      var frac = p.v / total;
-      svg.appendChild(svgEl('circle', {
-        cx: 75, cy: 75, r: R, fill: 'none', stroke: p.c, 'stroke-width': 22,
-        'stroke-dasharray': (frac * C).toFixed(2) + ' ' + C.toFixed(2),
-        'stroke-dashoffset': (-off).toFixed(2),
-        transform: 'rotate(-90 75 75)'
-      }));
-      off += frac * C;
-    });
-    var big = svgEl('text', { x: 75, y: 72, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: '#1f2a37' });
-    big.textContent = total;
-    var small = svgEl('text', { x: 75, y: 90, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#7c8798', 'letter-spacing': '1' });
-    small.textContent = 'TOKENS';
-    svg.appendChild(big);
-    svg.appendChild(small);
-    wrap.appendChild(svg);
-
-    var legend = document.createElement('div');
-    legend.className = 'donut-legend';
-    parts.forEach(function (p) {
-      var row = document.createElement('div');
-      var i = document.createElement('i');
-      i.style.background = p.c;
-      var s = document.createElement('span');
-      s.textContent = p.k;
-      var b = document.createElement('b');
-      b.textContent = p.v + '  (' + Math.round((p.v / total) * 100) + '%)';
-      row.appendChild(i); row.appendChild(s); row.appendChild(b);
-      legend.appendChild(row);
-    });
-    wrap.appendChild(legend);
+  function drawCollections() {
+    var box = $('collectionsChart');
+    box.textContent = '';
+    $('gCollections').textContent = money(0);
+    emptyChart(box, 'No collections saved in this range. UPI and cash are recorded once the payment setup is added.');
   }
 
-  function drawTopDishes(buckets) {
-    var box = $('topDishes');
+  function drawTable(list) {
+    var box = $('histTable');
     box.textContent = '';
-    var merged = {};
-    buckets.forEach(function (b) {
-      for (var name in b.dishes) {
-        if (!b.dishes.hasOwnProperty(name)) continue;
-        if (!merged[name]) merged[name] = { qty: 0, revenue: 0 };
-        merged[name].qty += b.dishes[name].qty;
-        merged[name].revenue += b.dishes[name].revenue;
-      }
-    });
-    var list = Object.keys(merged).map(function (k) {
-      return { name: k, qty: merged[k].qty, revenue: merged[k].revenue };
-    }).sort(function (a, b) { return b.qty - a.qty; }).slice(0, 6);
-
+    $('histCount').textContent = list.length + (list.length === 1 ? ' token' : ' tokens');
     if (!list.length) {
-      emptyChart(box, 'No dishes served in this period yet.');
-      return;
-    }
-    var max = list[0].qty || 1;
-    list.forEach(function (d) {
-      var wrap = document.createElement('div');
-      wrap.className = 'top-dish';
-      var row = document.createElement('div');
-      row.className = 'row';
-      var nm = document.createElement('span');
-      nm.textContent = d.name;
-      var val = document.createElement('b');
-      val.textContent = d.qty + '  ·  ' + money(d.revenue);
-      row.appendChild(nm);
-      row.appendChild(val);
-      var bar = document.createElement('div');
-      bar.className = 'top-bar';
-      var fill = document.createElement('span');
-      fill.style.width = Math.max(6, Math.round((d.qty / max) * 100)) + '%';
-      bar.appendChild(fill);
-      wrap.appendChild(row);
-      wrap.appendChild(bar);
-      box.appendChild(wrap);
-    });
-  }
-
-  function drawDayTable() {
-    var box = $('dayTable');
-    box.textContent = '';
-    var rows = (histRows || []).slice(0, 12);
-    if (!rows.length) {
-      emptyChart(box, 'Nothing recorded yet.');
+      emptyChart(box, 'Nothing here yet.');
       return;
     }
     var table = document.createElement('table');
-    table.className = 'hist-table';
+    table.className = 'hist-table hist-tokens';
     var head = document.createElement('tr');
-    ['Date', 'Tokens', 'Served', 'Revenue'].forEach(function (h) {
+    ['Token', 'Time', 'Status', 'Order', 'Total', 'Wait'].forEach(function (h) {
       var th = document.createElement('th');
       th.textContent = h;
       head.appendChild(th);
     });
     table.appendChild(head);
 
-    rows.forEach(function (r) {
+    list.slice().sort(function (a, b) { return b.number - a.number; }).forEach(function (t) {
       var tr = document.createElement('tr');
-      if (r.live) tr.className = 'live-row';
       var c1 = document.createElement('td');
-      c1.textContent = shortDate(r.day) + (r.live ? ' (today)' : '');
+      c1.textContent = '#' + t.number;
+      c1.className = 'strong';
       var c2 = document.createElement('td');
-      c2.textContent = r.total;
+      c2.textContent = fmtTime(t.createdAt);
       var c3 = document.createElement('td');
-      c3.textContent = r.byStatus.served || 0;
+      var pill = statusPill(t.status);
+      c3.appendChild(pill);
+      if (t.special) {
+        var sp = document.createElement('span');
+        sp.className = 'pill special';
+        sp.textContent = '\u2605';
+        sp.style.marginLeft = '4px';
+        c3.appendChild(sp);
+      }
       var c4 = document.createElement('td');
-      c4.textContent = money(r.revenue);
-      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4);
+      c4.className = 'order-cell';
+      c4.textContent = (t.items || []).map(function (i) { return i.qty + ' \u00d7 ' + i.name; }).join(', ');
+      var c5 = document.createElement('td');
+      c5.textContent = money(t.total);
+      var c6 = document.createElement('td');
+      var w = waitMinutes(t);
+      c6.textContent = w === null ? '-' : (w < 1 ? '<1 min' : Math.round(w) + ' min');
+      [c1, c2, c3, c4, c5, c6].forEach(function (c) { tr.appendChild(c); });
       table.appendChild(tr);
     });
     box.appendChild(table);
   }
 
-  function renderHistory() {
-    var buckets = aggregate(histRange);
-    var totals = { tokens: 0, revenue: 0, served: 0, skipped: 0, cancelled: 0, waiting: 0 };
-    buckets.forEach(function (b) {
-      totals.tokens += b.tokens;
-      totals.revenue += b.revenue;
-      totals.served += b.served;
-      totals.skipped += b.skipped;
-      totals.cancelled += b.cancelled;
-      totals.waiting += b.waiting;
+  function drawDays() {
+    var box = $('dayChips');
+    box.textContent = '';
+    var days = (histRows || []).filter(function (r) { return r.total > 0; })
+      .map(function (r) { return r.day; });
+    if (!days.length) {
+      $('daysNote').textContent = 'No days in range.';
+      return;
+    }
+    $('daysNote').textContent = days.length + (days.length === 1 ? ' day' : ' days') + ' in range';
+    days.sort();
+    if (days.indexOf(histDay) === -1) histDay = days[days.length - 1];
+
+    days.forEach(function (d) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (d === histDay ? ' on' : '');
+      b.textContent = dayLabel(d);
+      b.addEventListener('click', function () {
+        histDay = d;
+        renderHistory();
+      });
+      box.appendChild(b);
     });
+  }
 
-    $('hTokens').textContent = totals.tokens;
-    $('hRevenue').textContent = money(totals.revenue);
-    $('hServed').textContent = totals.served;
-    $('hLost').textContent = totals.skipped + totals.cancelled;
-    $('histRangeNote').textContent = RANGE_META[histRange].label;
+  function renderHistory() {
+    var list = filteredTokens();
+    var scope = scopeTokens();
 
-    drawMainChart(buckets);
-    drawDonut(totals);
-    drawTopDishes(buckets);
-    drawDayTable();
+    /* KPIs */
+    var served = scope.filter(function (t) { return t.status === 'served'; }).length;
+    var skipped = scope.filter(function (t) { return t.status === 'skipped'; }).length;
+    var cancelled = scope.filter(function (t) { return t.status === 'cancelled'; }).length;
+    var waits = scope.map(waitMinutes).filter(function (w) { return w !== null; });
+    var avg = waits.length ? waits.reduce(function (a, b) { return a + b; }, 0) / waits.length : null;
+
+    $('kTokens').textContent = scope.length;
+    $('kServed').textContent = served;
+    $('kSkipped').textContent = skipped;
+    $('kCancelled').textContent = cancelled;
+    $('kAvgWait').textContent = avg === null ? '-' : (avg < 1 ? '<1 min' : Math.round(avg) + ' min');
+
+    /* graphs */
+    var days = (histRows || []).filter(function (r) { return r.total > 0; }).map(function (r) { return r.day; }).sort();
+    var span = days.length ? (longDay(days[0]) + ' \u2013 ' + longDay(days[days.length - 1])) : 'no days in range';
+    $('graphsTitle').textContent = 'Graphs \u00b7 ' + span;
+    drawStatusChart(searchTokens());
+    drawCollections();
+    drawDays();
+    drawTable(scope);
+
+    $('histNote').textContent = 'A day is filed when you press Close day. Today is shown live. Showing ' +
+      (histCounts === 'day' ? 'the selected day' : 'the whole range') + '.';
   }
 
   function loadHistory() {
-    return api('/api/admin/history').then(function (res) {
+    applyPreset($('rangeChips').querySelector('.chip.on') ? $('rangeChips').querySelector('.chip.on').getAttribute('data-preset') : 'today');
+    return api('/api/admin/history?from=' + histFrom + '&to=' + histTo).then(function (res) {
       if (res.body && res.body.ok) {
-        histRows = res.body.rows;
+        histRows = res.body.rows || [];
+        histTokens = res.body.tokens || [];
+        var days = histRows.filter(function (r) { return r.total > 0; }).map(function (r) { return r.day; }).sort();
+        if (days.indexOf(histDay) === -1) histDay = days.length ? days[days.length - 1] : '';
         renderHistory();
       }
     }).catch(function () {});
   }
 
+  function reloadRange() {
+    api('/api/admin/history?from=' + histFrom + '&to=' + histTo).then(function (res) {
+      if (res.body && res.body.ok) {
+        histRows = res.body.rows || [];
+        histTokens = res.body.tokens || [];
+        var days = histRows.filter(function (r) { return r.total > 0; }).map(function (r) { return r.day; }).sort();
+        histDay = days.length ? days[days.length - 1] : '';
+        renderHistory();
+      }
+    }).catch(function () {});
+  }
+
+  /* ---------- filters ---------- */
+
+  $('histFiltersBtn').addEventListener('click', function () {
+    var panel = $('filterPanel');
+    var open = panel.className.indexOf('hidden') === -1;
+    panel.className = 'card filter-panel' + (open ? ' hidden' : '');
+    $('histFiltersBtn').className = 'btn btn-sm ' + (open ? 'btn-navy' : 'btn-outline');
+  });
+
+  $('statusChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    histStatus = chip.getAttribute('data-status');
+    Array.prototype.forEach.call($('statusChips').children, function (c) {
+      c.className = 'chip' + (c === chip ? ' on' : '');
+    });
+    renderHistory();
+  });
+
   $('rangeChips').addEventListener('click', function (e) {
     var chip = e.target.closest('.chip');
     if (!chip) return;
-    histRange = chip.getAttribute('data-range');
+    Array.prototype.forEach.call($('rangeChips').children, function (c) {
+      c.className = 'chip' + (c === chip ? ' on' : '');
+    });
+    applyPreset(chip.getAttribute('data-preset'));
+    reloadRange();
+  });
+
+  $('countChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    histCounts = chip.getAttribute('data-counts');
+    Array.prototype.forEach.call($('countChips').children, function (c) {
+      c.className = 'chip' + (c === chip ? ' on' : '');
+    });
+    renderHistory();
+  });
+
+  $('histFrom').addEventListener('change', function () {
+    histFrom = $('histFrom').value || histFrom;
+    if (histFrom > histTo) histTo = histFrom;
+    $('histTo').value = histTo;
     Array.prototype.forEach.call($('rangeChips').children, function (c) { c.className = 'chip'; });
-    chip.className = 'chip on';
-    if (histRows) renderHistory();
-    else loadHistory();
+    reloadRange();
+  });
+
+  $('histTo').addEventListener('change', function () {
+    histTo = $('histTo').value || histTo;
+    if (histTo < histFrom) histFrom = histTo;
+    $('histFrom').value = histFrom;
+    Array.prototype.forEach.call($('rangeChips').children, function (c) { c.className = 'chip'; });
+    reloadRange();
+  });
+
+  $('histSearch').addEventListener('input', function () {
+    histSearch = $('histSearch').value.trim();
+    renderHistory();
+  });
+
+  $('graphsToggle').addEventListener('click', function () {
+    graphsOpen = !graphsOpen;
+    $('graphsBody').className = graphsOpen ? '' : 'hidden';
+    $('graphsChev').innerHTML = graphsOpen ? '&#9662;' : '&#9656;';
+  });
+
+  $('histQueueBtn').addEventListener('click', function () { showTab('queue'); });
+
+  /* ---------- exports ---------- */
+
+  function histFlash(msg, ok) {
+    var box = $('histAlert');
+    if (!msg) { box.className = 'alert'; box.textContent = ''; return; }
+    box.className = 'alert show';
+    box.style.color = ok ? '#1f7a4d' : '';
+    box.style.background = ok ? '#e8f5ec' : '';
+    box.style.borderColor = ok ? '#cfe9d8' : '';
+    box.textContent = msg;
+    setTimeout(function () { if (box.textContent === msg) histFlash(''); }, 4000);
+  }
+
+  function csvCell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  $('histCsvBtn').addEventListener('click', function () {
+    var list = scopeTokens();
+    if (!list.length) { histFlash('Nothing to export for this scope.'); return; }
+    var lines = [['Date', 'Token', 'Status', 'Order', 'Total', 'Issued', 'Served', 'Wait (min)'].join(',')];
+    list.slice().sort(function (a, b) { return a.day === b.day ? a.number - b.number : (a.day < b.day ? -1 : 1); })
+      .forEach(function (t) {
+        var w = waitMinutes(t);
+        lines.push([
+          t.day,
+          t.number,
+          t.status,
+          (t.items || []).map(function (i) { return i.qty + ' x ' + i.name; }).join(' | '),
+          t.total,
+          fmtTime(t.createdAt),
+          t.servedAt ? fmtTime(t.servedAt) : '',
+          w === null ? '' : Math.round(w)
+        ].map(csvCell).join(','));
+      });
+    var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'token-history-' + histFrom + '-to-' + histTo + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    histFlash('CSV downloaded - ' + list.length + ' tokens.', true);
+  });
+
+  $('histPdfBtn').addEventListener('click', function () {
+    if (!scopeTokens().length) { histFlash('Nothing to export for this scope.'); return; }
+    document.body.classList.add('print-history');
+    window.print();
+  });
+
+  window.addEventListener('afterprint', function () {
+    document.body.classList.remove('print-history');
   });
 
   /* ------------------------------------------------------------------ */
