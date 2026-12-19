@@ -399,6 +399,18 @@ body { min-height: 100vh; }
   box-shadow: inset 4px 0 0 #2f8f5b;
 }
 
+.paused-card { text-align: center; }
+
+.scan-badge.paused-badge {
+  background: var(--red-soft);
+  color: var(--red);
+  letter-spacing: 0;
+  font-size: 17px;
+}
+
+.shop-pill.paused { border-color: #f2cfcb; background: #fdf3f2; }
+.shop-pill.paused .dot { background: var(--red); }
+
 .pill.special {
   background: #e6f7ec;
   color: #1f7a4d;

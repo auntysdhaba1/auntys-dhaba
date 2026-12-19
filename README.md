@@ -13,6 +13,7 @@ A tiny, zero-dependency web app for a QR token queue.
 - **Roti limit** - a number in the Menu tab (default 10). Mark your roti dishes with the **Roti** button; a customer can never order more rotis than the limit, per token. Change the number any time and the new limit applies straight away.
 - **"It's your turn" alert** - when their token is called, the phone buzzes, plays a short three-note chime and pushes a browser notification, so nobody has to stare at the screen.
 - **Paneer / special dishes in green** - any dish marked *Highlight* (paneer dishes are marked automatically) turns that token's row green in the admin queue with a ★ badge, whether it is one thali or five.
+- **Pause QR** - the Shop pill has **Pause QR**: customers can no longer order, the live queue and every token stay exactly as they were, and the status dot turns red. **Resume QR** puts it back to green and ordering continues with the same numbering.
 - **PIN unlock on the fourth digit** - type or tap 2030 and the admin page opens by itself; no submit button.
 - **Digital receipt** - the moment a token is served the customer's phone shows a receipt (shop, token, date, items, total) with a Print / save button.
 - **Customers pick dishes** - the customer page shows a Scan / Choose / Collect strip while waiting for the scan, then the menu with +/- quantity buttons and a running total. **A token is issued only after at least one dish is picked**, and the token carries the order and its total. They can add more dishes to the same token later in the day.
@@ -159,6 +160,20 @@ Prices can have paise (e.g. `25.50`). There is no limit worth worrying about - u
 
 **Your queue view** shows each token's dishes and amount under the token number, so the counter can see what to serve.
 
+### Pause QR vs Close day
+
+Two different things, on purpose:
+
+| | **Pause QR** | **Close day** |
+| --- | --- | --- |
+| New orders | stopped | stopped |
+| Live queue & tokens | **kept exactly as they are** | cleared to zero |
+| Token numbering | continues from where it was | restarts at #1 |
+| Status dot | red | red |
+| Use it when | a rush, a stock-out, a 5-minute break | the day is over |
+
+Pause from the **Shop** pill → **Pause QR**. The dot next to "Shop: Paused" turns red on the admin page and the customer's "Live" dot turns red too, with a card that says ordering is paused and their token is safe. Their page recovers on its own within a few seconds of you pressing **Resume QR** - no rescan, no refresh. Serving, skipping and cancelling still work while paused, and opening or closing the day clears any pause.
+
 ### Alerts, green tokens and the PIN
 
 - **Turn alert.** The customer's page remembers the last status it saw. The moment the token flips to *Serving* it vibrates (220-120-220-120-380 ms), plays a chime and, if the browser allows notifications, pushes "Token #4 - it is your turn". The chime is unlocked by the tap that takes the token, so it is ready when the turn comes. Limits: the page must stay open (a locked phone or closed tab cannot beep), and notification permission is asked once when they take a token.
@@ -229,6 +244,7 @@ POST /api/admin/menu/delete     {id}
 POST /api/admin/new-code
 POST /api/admin/subzi          {name}
 POST /api/admin/settings       {rotiLimit}
+POST /api/admin/pause          {paused}
 POST /api/admin/next | close-day | start-day
 ```
 

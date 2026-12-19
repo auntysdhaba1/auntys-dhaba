@@ -275,15 +275,19 @@
 
     /* header: shop status + date */
     var pill = $('shopPill');
-    pill.className = 'shop-pill' + (state.isOpen ? '' : ' paused');
-    $('shopPillLabel').textContent = state.isOpen ? 'Shop: Open' : 'Shop: Paused';
-    $('shopStateNote').textContent = state.isOpen
-      ? 'Open - QR accepting tokens'
-      : 'Paused - QR not accepting tokens';
+    var off = !state.isOpen || state.paused;
+    pill.className = 'shop-pill' + (off ? ' paused' : '');
+    $('shopPillLabel').textContent = !state.isOpen ? 'Shop: Closed' : (state.paused ? 'Shop: Paused' : 'Shop: Open');
+    $('shopStateNote').textContent = !state.isOpen
+      ? 'Closed for today - press Open shop'
+      : (state.paused ? 'Paused - QR not accepting orders' : 'Open - QR accepting orders');
     $('shopMeta').textContent = state.counters.waiting + ' waiting \u00b7 ' + fmtDay(state.day);
-    $('shopResumeBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
-    $('shopOpenBtn').className = 'dropdown-item' + (state.isOpen ? ' hidden' : '');
-    $('shopCloseBtn').className = 'dropdown-item' + (state.isOpen ? '' : ' hidden');
+
+    var show = function (id, on) { $(id).className = 'dropdown-item' + (on ? '' : ' hidden'); };
+    show('shopPauseBtn', state.isOpen && !state.paused);
+    show('shopResumeBtn', state.isOpen && state.paused);
+    show('shopOpenBtn', !state.isOpen);
+    show('shopCloseBtn', state.isOpen);
 
     /* now serving */
     if (state.nowServing) {
@@ -348,6 +352,9 @@
     } else if (!state.isOpen) {
       banner.className = 'banner';
       banner.textContent = 'The counter is closed. Press the green "Open Shop" button above to start today\'s queue.';
+    } else if (state.paused) {
+      banner.className = 'banner';
+      banner.textContent = 'Ordering is paused - the QR is not taking new orders. The queue below is kept exactly as it is. Press "Resume QR" in the Shop pill to take orders again.';
     } else {
       banner.className = 'banner hidden';
     }
@@ -407,12 +414,15 @@
   /* ------------------------------------------------------------------ */
 
   var confirmCb = null;
+  var toastMode = false;
 
   function askConfirm(title, text, yesLabel, cb) {
     $('confirmTitle').textContent = title;
     $('confirmText').textContent = text;
     $('confirmYes').textContent = yesLabel || 'Yes';
     confirmCb = cb;
+    toastMode = false;
+    $('confirmNo').classList.remove('hidden');
     $('confirmModal').className = 'modal-backdrop';
   }
 
@@ -423,6 +433,7 @@
 
   $('confirmYes').addEventListener('click', function () {
     $('confirmModal').className = 'modal-backdrop hidden';
+    if (toastMode) { toastMode = false; $('confirmNo').classList.remove('hidden'); }
     var cb = confirmCb;
     confirmCb = null;
     if (cb) cb();
@@ -430,8 +441,8 @@
 
   function toast(msg) {
     askConfirm('Heads up', msg, 'OK', null);
+    toastMode = true;
     $('confirmNo').classList.add('hidden');
-    setTimeout(function () { $('confirmNo').classList.remove('hidden'); }, 60);
   }
 
   /* ------------------------------------------------------------------ */
@@ -546,6 +557,26 @@
     api('/api/admin/start-day', 'POST').then(function (res) {
       if (res.body && res.body.ok) render(res.body);
       closeDropdowns();
+    });
+  });
+
+  $('shopPauseBtn').addEventListener('click', function () {
+    api('/api/admin/pause', 'POST', { paused: true }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        closeDropdowns();
+        toast('QR paused. Customers cannot order until you press Resume QR.');
+      }
+    });
+  });
+
+  $('shopResumeBtn').addEventListener('click', function () {
+    api('/api/admin/pause', 'POST', { paused: false }).then(function (res) {
+      if (res.body && res.body.ok) {
+        render(res.body);
+        closeDropdowns();
+        toast('QR is live again. Customers can order.');
+      }
     });
   });
 

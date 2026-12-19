@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#8c2f1e">
 <title>Aunty's Dhaba - Token</title>
-<link rel="stylesheet" href="/style.css?v=11">
+<link rel="stylesheet" href="/style.css?v=12">
 </head>
 <body class="customer">
 <div class="wrap">
@@ -25,6 +25,13 @@
     <div class="label">Now Serving</div>
     <div class="now-number empty" id="nowNumber">--</div>
     <div class="now-sub" id="nowSub">Connecting...</div>
+  </section>
+
+  <!-- shown while the counter has paused new orders -->
+  <section class="card paused-card hidden" id="pausedCard">
+    <div class="scan-badge paused-badge">&#10074;&#10074;</div>
+    <h2 class="scan-title">Ordering is paused</h2>
+    <p class="hint">The counter has paused new orders for a few minutes. Your token and the queue are safe - please wait and this page will update by itself.</p>
   </section>
 
   <!-- shown when the page was opened without scanning the QR -->
@@ -80,6 +87,6 @@
     <p class="hint" id="getHint">Pick your dishes, then tap the button.</p>
   </div>
 </div>
-<script src="/app.js?v=11"></script>
+<script src="/app.js?v=12"></script>
 </body>
 </html>

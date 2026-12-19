@@ -11,6 +11,7 @@
     liveDot: document.getElementById('liveDot'),
     liveText: document.getElementById('liveText'),
     scanCard: document.getElementById('scanCard'),
+    pausedCard: document.getElementById('pausedCard'),
     myCard: document.getElementById('myCard'),
     myLabel: document.getElementById('myLabel'),
     myNumber: document.getElementById('myNumber'),
@@ -406,6 +407,7 @@
     if (!state || !state.ok) return;
 
     el.stamp.textContent = "Aunty's Dhaba  \u00b7  " + state.stamp;
+    el.pausedCard.className = 'card paused-card hidden';
 
     if (state.nowServing) {
       el.nowNumber.textContent = '#' + state.nowServing;
@@ -419,7 +421,8 @@
       el.nowSub.textContent = state.isOpen ? 'Nobody is being served yet' : 'Closed for today';
     }
 
-    setLive(!!state.isOpen, state.isOpen ? 'Live' : 'Closed');
+    var paused = !!state.paused;
+    setLive(state.isOpen && !paused, !state.isOpen ? 'Closed' : (paused ? 'Paused' : 'Live'));
 
     // the scanned code is good for today only
     if (state.scanOk) {
@@ -481,6 +484,23 @@
       lastStatusSeen = null;
       el.receipt.className = 'receipt hidden';
       el.myCard.className = 'card my-card hidden';
+    }
+
+    /* ---- counter paused: no new orders, the queue is kept ---- */
+    if (state.isOpen && paused) {
+      el.pausedCard.className = 'card paused-card';
+      el.scanCard.className = 'card scan-card hidden';
+      el.menuCard.className = 'card hidden';
+      setBar(true);
+      mode = 'none';
+      el.getBtn.disabled = true;
+      el.getBtn.removeAttribute('data-open');
+      el.getBtn.textContent = 'Ordering paused';
+      el.getHint.textContent = mine
+        ? 'You can add dishes when the counter resumes. Your token stays as it is.'
+        : 'Please wait a moment - ordering will open again shortly.';
+      showAlert('');
+      return;
     }
 
     /* ---- scan gate / closed ---- */

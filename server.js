@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.2.0';
-const BUILD_TIME = '19 Dec 2026, 1:30 pm IST';
+const APP_VERSION = 'v2.3.0';
+const BUILD_TIME = '19 Dec 2026, 3:40 pm IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -61,6 +61,7 @@ function emptyState() {
   return {
     day: businessDate(),
     isOpen: true,
+    paused: false,
     entryCode: newEntryCode(),
     nextNumber: 1,
     currentTokenId: null,
@@ -86,6 +87,7 @@ function loadState() {
       if (!Array.isArray(state.menu)) state.menu = [];
       if (!state.subzi || typeof state.subzi !== 'object') state.subzi = { name: '', at: null };
       if (!state.settings || typeof state.settings !== 'object') state.settings = { rotiLimit: 10 };
+      if (typeof state.paused !== 'boolean') state.paused = false;
       if (!Number.isFinite(Number(state.settings.rotiLimit))) state.settings.rotiLimit = 10;
       state.menu.forEach(function (d) {
         if (typeof d.isRoti !== 'boolean') d.isRoti = false;
@@ -226,6 +228,7 @@ function customerState(deviceId, code) {
     ok: true,
     day: state.day,
     isOpen: state.isOpen,
+    paused: !!state.paused,
     nowServing: cur ? cur.number : null,
     waitingCount: state.tokens.filter(t => t.status === 'waiting').length,
     lastIssued: state.tokens.length ? Math.max(...state.tokens.map(t => t.number)) : 0,
@@ -285,6 +288,7 @@ function adminState() {
     today: businessDate(),
     dayIsStale: state.day !== businessDate(),
     isOpen: state.isOpen,
+    paused: !!state.paused,
     publicUrl: PUBLIC_URL || null,
     entryCode: state.entryCode,
     nowServing: cur ? { id: cur.id, number: cur.number, since: cur.updatedAt } : null,
@@ -437,6 +441,12 @@ async function handle(req, res) {
     if (!state.isOpen) {
       return sendJson(res, 409, { ok: false, error: 'closed', message: 'The counter is closed for today. Please ask at the counter.' });
     }
+    if (state.paused) {
+      return sendJson(res, 409, {
+        ok: false, error: 'paused',
+        message: 'The counter has paused new orders. Please wait a moment and try again.'
+      });
+    }
 
     // The code lives inside the QR. Without it there is no token, so a token
     // cannot be taken just by knowing the website address.
@@ -501,6 +511,12 @@ async function handle(req, res) {
     const device = cleanDevice(body.device);
     if (!device) return sendJson(res, 400, { ok: false, error: 'bad_device' });
     if (!state.isOpen) return sendJson(res, 409, { ok: false, error: 'closed', message: 'The counter is closed for today.' });
+    if (state.paused) {
+      return sendJson(res, 409, {
+        ok: false, error: 'paused',
+        message: 'The counter has paused new orders. Please wait a moment and try again.'
+      });
+    }
     if (!codeMatches(String(body.key || ''))) {
       return sendJson(res, 403, { ok: false, error: 'scan_required', message: 'Please scan the QR code at the counter.' });
     }
@@ -635,6 +651,7 @@ async function handle(req, res) {
         state.currentTokenId = null;
         state.nextNumber = 1;
         state.isOpen = false;
+        state.paused = false;
         state.day = businessDate();
         saveState();
         return sendJson(res, 200, adminState());
@@ -645,7 +662,14 @@ async function handle(req, res) {
         state.currentTokenId = null;
         state.nextNumber = 1;
         state.isOpen = true;
+        state.paused = false;
         state.day = businessDate();
+        saveState();
+        return sendJson(res, 200, adminState());
+      }
+
+      if (p === '/api/admin/pause') {
+        state.paused = !!body.paused;
         saveState();
         return sendJson(res, 200, adminState());
       }
