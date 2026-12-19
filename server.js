@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.8.1';
-const BUILD_TIME = '21 Dec 2026, 11:05 am IST';
+const APP_VERSION = 'v2.9.1';
+const BUILD_TIME = '21 Dec 2026, 1:35 pm IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -386,8 +386,39 @@ const MIME = {
   '.webmanifest': 'application/manifest+json'
 };
 
+/**
+ * Headers applied to every response: no framing, no sniffing, no referrers,
+ * and a strict content policy (only our own files may run).
+ */
+function securityHeaders(res, isHtml) {
+  const h = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=()',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "font-src 'self'",
+      "connect-src 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'none'",
+      "object-src 'none'"
+    ].join('; ')
+  };
+  const proto = String(res.__protoHeader || '');
+  if (proto === 'https') h['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  if (isHtml) h['Cache-Control'] = 'no-store';
+  Object.keys(h).forEach(k => res.setHeader(k, h[k]));
+}
+
 function sendJson(res, code, body) {
   const data = JSON.stringify(body);
+  securityHeaders(res, false);
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(data),
@@ -414,7 +445,8 @@ function readBody(req) {
   });
 }
 
-function serveStatic(res, urlPath) {
+function serveStatic(res, urlPath, req) {
+  res.__protoHeader = String((req && req.headers['x-forwarded-proto']) || '').split(',')[0].trim();
   let rel = urlPath === '/' ? '/index.html' : urlPath;
   if (rel === '/admin' || rel === '/admin/') rel = '/admin.html';
   const full = path.normalize(path.join(PUBLIC_DIR, rel));
@@ -422,6 +454,7 @@ function serveStatic(res, urlPath) {
   fs.readFile(full, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     const type = MIME[path.extname(full).toLowerCase()] || 'application/octet-stream';
+    securityHeaders(res, path.extname(full) === '.html');
     res.writeHead(200, {
       'Content-Type': type,
       'Content-Length': data.length,
@@ -885,7 +918,7 @@ async function handle(req, res) {
     return sendJson(res, 404, { ok: false, error: 'not_found' });
   }
 
-  if (method === 'GET') return serveStatic(res, p);
+  if (method === 'GET') return serveStatic(res, p, req);
   res.writeHead(405); res.end('Method not allowed');
 }
 

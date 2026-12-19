@@ -6,8 +6,10 @@ services:
     buildCommand: ""
     startCommand: "node server.js"
     envVars:
+      # Set the PIN in the Render dashboard (Environment tab), never in this file:
+      # this repo is public, so a PIN written here is a PIN the whole internet knows.
       - key: ADMIN_PIN
-        value: "2030"
+        sync: false
       # Set this to the live URL Render gives you, e.g. https://auntys-dhaba-token.onrender.com
       # It is what the QR code points at, so customers on mobile data can reach it.
       - key: PUBLIC_URL

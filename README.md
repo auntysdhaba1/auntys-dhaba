@@ -59,7 +59,7 @@ The app needs a Node host. Free tiers work fine for one counter.
    - **Start command**: `node server.js`
    - **Instance type**: Free
 4. Add environment variables:
-   - `ADMIN_PIN` - your own 4-digit PIN
+   - `ADMIN_PIN` - your own 4-digit PIN (**set it here in the dashboard, never in `render.yaml`** - this repo is public)
    - `PUBLIC_URL` - the live address Render gives you, e.g. `https://auntys-dhaba.onrender.com` (you can add it right after the first deploy, then redeploy once)
 5. Deploy. Render gives you a URL like `https://auntys-dhaba.onrender.com`.
    - Customer page: `https://auntys-dhaba.onrender.com/`
@@ -241,11 +241,33 @@ The money side of the shop, in the same shape as a hisab book.
 - **Trend with 7-day average** - the daily line plus a dashed 7-day moving average.
 - **Month pace** - cumulative this month against last month, with a "+₹x (+y%)" badge.
 
-**Daily target benchmark** - a one-line summary of the target, the first 10 days, and a **Show all rows** button for the rest. Pick a target (₹8,000 / ₹9,000 / ₹10,000 or type your own) and a measure (Both / UPI / Cash / Total tokens). Every day is then drawn as a bar from the centre: **red to the left when below target, green to the right when above**, with the amount, an Above/Below label, and how the day compares with the day before (↑/↓).
+**Locked with a PIN.** The tab opens locked - nothing is visible until the 4-digit PIN is entered (the same PIN as the admin login, 2030 by default, changeable with `ADMIN_PIN`). It stays unlocked for that browser session; the **Lock** button at the top right hides it again immediately. A wrong PIN just says "Wrong PIN" and never logs you out.
+
+**Colour schemes.** Four swatches at the top right - **green, navy, amber, violet** - recolour the whole hisab book (headings, chips, KPI numbers, charts, bars, save button). The choice is remembered on that device.
+
+**Daily target benchmark** - it has **its own date filter** (From / To plus 7 days / 30 days / 90 days / All) so you can look at any window independently of the charts above, and the target is **calculated automatically**: by default **Auto** uses the average of the days shown, so roughly half the days sit above it and half below. You can still pin a fixed target (₹8,000 / ₹9,000 / ₹10,000 or your own number). A one-line summary of the target, the first 10 days, and a **Show all rows** button for the rest. Pick a target (₹8,000 / ₹9,000 / ₹10,000 or type your own) and a measure (Both / UPI / Cash / Total tokens). Every day is then drawn as a bar from the centre: **red to the left when below target, green to the right when above**, with the amount, an Above/Below label, and how the day compares with the day before (↑/↓).
 
 **CSV** exports every day (Date, UPI, Cash, Total) and **PDF** prints the page on its own.
 
-## 10. Files
+## 10. Security
+
+What is built in:
+
+- **No dependencies** - plain Node, so there is no npm supply chain to compromise.
+- **PIN is compared in constant time**, sessions expire after 8 hours, and 6 wrong attempts per 10 minutes per IP are refused.
+- **Every input is validated on the server** - quantities, prices, dates, dish names, token numbers.
+- **No SQL, no uploaded files stored, no cookies** - nothing to inject into and nothing to steal from a cookie jar.
+- **Security headers on every response**: `X-Frame-Options: DENY` + `frame-ancestors 'none'` (your admin page cannot be framed), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a strict `Content-Security-Policy` (only this site's own files may run), `Permissions-Policy` (camera, microphone, location, payment off) and `Strict-Transport-Security` when served over HTTPS.
+- **No customer personal data** - only a random device id and the order itself.
+
+What you must do yourself:
+
+1. **Keep the PIN out of the repo.** `render.yaml` ships with `ADMIN_PIN` as `sync: false`; type the PIN in Render's Environment tab. A PIN committed to a public repo is a PIN everyone knows.
+2. **Use a PIN that is not 2030** for a live shop, and change it if you ever show it on a screen.
+3. **Know what the Collections PIN is.** It hides the screen; it is not a second security boundary - anyone who can get into the admin page can also open the hisab book.
+4. **Back up.** The free Render disk is wiped on restart or redeploy; use **CSV** on the collections and history pages to keep a copy.
+
+## 11. Files
 
 ```
 token-queue/
@@ -288,7 +310,7 @@ POST /api/admin/next | close-day | start-day
 
 ---
 
-## 11. Known limits
+## 12. Known limits
 
 - **One token per phone per day** is enforced by a device id kept in the phone's browser storage, plus a server-side check that a device can only ever hold one token per business day. Clearing browser data (or using private mode) lets someone take another token. For a dhaba queue this is usually enough; if you need it airtight, ask customers for a phone number instead.
 - **The scan gate proves the customer opened the QR link, not that they are standing in the shop.** A customer can forward the scanned link to a friend, just as they could photograph the QR. What it does stop is anyone taking a token by simply knowing your website address. The friend's phone is still limited to one token of its own.

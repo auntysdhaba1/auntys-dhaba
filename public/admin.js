@@ -837,9 +837,13 @@
     $('queuePanel').className = which === 'queue' ? '' : 'hidden';
     $('menuPanel').className = which === 'menu' ? '' : 'hidden';
     $('historyPanel').className = which === 'history' ? '' : 'hidden';
-    $('collectionPanel').className = which === 'collection' ? '' : 'hidden';
+    $('collectionPanel').className = 'hisab theme-' + colTheme + (which === 'collection' ? '' : ' hidden');
     if (which === 'history') loadHistory();
-    else if (which === 'collection') renderCollections();
+    else if (which === 'collection') {
+      applyColTheme();
+      showColLock(!colUnlocked);
+      if (colUnlocked) renderCollections();
+    }
     else if (lastState) render(lastState);
     closeDropdowns();
   }
@@ -1458,8 +1462,39 @@
   var colFrom = '';
   var colTo = '';
   var colTarget = 9000;
+  var colTargetAuto = true;
   var colTargetMode = 'both';
+  var benchFrom = '';
+  var benchTo = '';
+  var benchPreset = '30';
   var colEditing = '';
+
+  var COL_PALETTES = {
+    green: { main: '#2f8f5b', alt: '#3d5a80', soft: '#e8f5ec' },
+    navy: { main: '#3d5a80', alt: '#2f8f5b', soft: '#eaf0f7' },
+    amber: { main: '#d98c1f', alt: '#8c5a12', soft: '#fdf3e3' },
+    violet: { main: '#6d5bd0', alt: '#8f7ae6', soft: '#f1eefc' }
+  };
+
+  var colTheme = localStorage.getItem('dhaba_col_theme') || 'green';
+  var colUnlocked = sessionStorage.getItem('dhaba_col_unlocked') === '1';
+
+  function colPal() { return COL_PALETTES[colTheme] || COL_PALETTES.green; }
+
+  function applyColTheme() {
+    var panel = $('collectionPanel');
+    var hidden = panel.className.indexOf('hidden') > -1;
+    panel.className = 'hisab theme-' + colTheme + (hidden ? ' hidden' : '');
+    Array.prototype.forEach.call($('colThemeChips').children, function (c) {
+      c.className = 'chip theme ' + c.getAttribute('data-theme') +
+        (c.getAttribute('data-theme') === colTheme ? ' on' : '');
+    });
+  }
+
+  function showColLock(show) {
+    $('colLock').className = 'col-lock' + (show ? '' : ' hidden');
+    $('colBody').className = show ? 'hidden' : '';
+  }
 
   function colEntries() {
     return (lastState && lastState.collections) || [];
@@ -1506,11 +1541,11 @@
   }
 
   /** one row per day for the range, with collections and token counts */
-  function dailySeries(from, to) {
+  function dailySeries(from, to, sourceRows) {
     var out = [];
     if (!from || !to || from > to) return out;
     var rowsByDay = {};
-    (histRows || []).forEach(function (r) { rowsByDay[r.day] = r; });
+    (sourceRows || histRows || []).forEach(function (r) { rowsByDay[r.day] = r; });
     var total = Math.min(400, dayDiff(from, to) + 1);
     for (var i = 0; i < total; i++) {
       var day = dayAdd(from, i);
@@ -1564,8 +1599,8 @@
 
     var defs = svgEl('defs', {});
     var grad = svgEl('linearGradient', { id: boxId + '-fill', x1: '0', y1: '0', x2: '0', y2: '1' });
-    var g1 = svgEl('stop', { offset: '0%', 'stop-color': '#2f8f5b', 'stop-opacity': '0.28' });
-    var g2 = svgEl('stop', { offset: '100%', 'stop-color': '#2f8f5b', 'stop-opacity': '0.02' });
+    var g1 = svgEl('stop', { offset: '0%', 'stop-color': opts.color || '#2f8f5b', 'stop-opacity': '0.28' });
+    var g2 = svgEl('stop', { offset: '100%', 'stop-color': opts.color || '#2f8f5b', 'stop-opacity': '0.02' });
     grad.appendChild(g1);
     grad.appendChild(g2);
     defs.appendChild(grad);
@@ -1670,7 +1705,7 @@
 
   /* ---------- chart: weekday bars ---------- */
 
-  function weekdayBars(boxId, buckets) {
+  function weekdayBars(boxId, buckets, opts) {
     var box = $(boxId);
     box.textContent = '';
     if (!buckets.length || buckets.every(function (b) { return !b.value; })) {
@@ -1698,7 +1733,7 @@
       var cx = L + slot * idx + slot / 2;
       var h = (b.value / max) * ih;
       var y = T + ih - h;
-      var rect = svgEl('rect', { x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.value ? 2 : 0), fill: '#3d5a80', rx: 3 });
+      var rect = svgEl('rect', { x: cx - barW / 2, y: y, width: barW, height: Math.max(h, b.value ? 2 : 0), fill: (opts && opts.color) || '#3d5a80', rx: 3 });
       var tip = svgEl('title', {});
       tip.textContent = b.key + ': ' + inr(b.value);
       rect.appendChild(tip);
@@ -1718,7 +1753,8 @@
 
   /* ---------- chart: payment mix donut ---------- */
 
-  function mixDonut(upi, cash) {
+  function mixDonut(upi, cash, pal) {
+    pal = pal || { main: '#2f8f5b', alt: '#3d5a80' };
     var wrap = $('colMixChart');
     wrap.textContent = '';
     var total = upi + cash;
@@ -1727,8 +1763,8 @@
       return;
     }
     var parts = [
-      { k: 'UPI', v: upi, c: '#2f8f5b' },
-      { k: 'Cash', v: cash, c: '#3d5a80' }
+      { k: 'UPI', v: upi, c: pal.main },
+      { k: 'Cash', v: cash, c: pal.alt }
     ].filter(function (p) { return p.v > 0; });
 
     var R = 56, C = 2 * Math.PI * R;
@@ -1923,12 +1959,13 @@
     $('aTrendTotal').textContent = inr(trendRows.reduce(function (n, r) { return n + r.value; }, 0));
     lineChart('colTrendChart', {
       labels: trendRows.map(function (r) { return r.label; }),
-      series: [{ values: trendRows.map(function (r) { return r.value; }), color: '#2f8f5b', fill: true, smooth: true }],
+      series: [{ values: trendRows.map(function (r) { return r.value; }), color: colPal().main, fill: true, smooth: true }],
+      color: colPal().main,
       markPeak: true
     });
 
     /* payment mix */
-    mixDonut(upi, cash);
+    mixDonut(upi, cash, colPal());
 
     /* weekday averages */
     var wd = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
@@ -1942,7 +1979,7 @@
       var list = wd[k] || [];
       var avg = list.length ? list.reduce(function (a, b) { return a + b; }, 0) / list.length : 0;
       return { key: k, value: avg };
-    }));
+    }), { color: colPal().alt });
 
     /* UPI vs Cash by day */
     drawBarChart({
@@ -1950,7 +1987,7 @@
       buckets: rows.slice(-31).map(function (r) {
         return { key: r.day, total: r.upi + r.cash, parts: { upi: r.upi, cash: r.cash } };
       }),
-      stack: [['upi', '#2f8f5b', 'UPI'], ['cash', '#3d5a80', 'cash']],
+      stack: [['upi', colPal().main, 'UPI'], ['cash', colPal().alt, 'cash']],
       labelFn: shortDate,
       money: true,
       showLine: false,
@@ -1967,7 +2004,7 @@
     lineChart('colAvgChart', {
       labels: rows.map(function (r) { return shortDate(r.day); }),
       series: [
-        { values: vals, color: '#2f8f5b', width: 1.8, dots: false },
+        { values: vals, color: colPal().main, width: 1.8, dots: false },
         { values: avg7, color: '#e0913c', width: 1.8, dashed: true, dots: false }
       ]
     });
@@ -1997,14 +2034,15 @@
     lineChart('colPaceChart', {
       labels: labelsPace,
       series: [
-        { values: thisCum, color: '#2f8f5b', fill: true, smooth: true },
+        { values: thisCum, color: colPal().main, fill: true, smooth: true },
         { values: lastCum, color: '#98a2b3', dashed: true, dots: false, smooth: true }
       ],
+      color: colPal().main,
       empty: 'No collections in this month yet.'
     });
 
-    /* benchmark table */
-    renderBenchmark(rows);
+    /* benchmark table (its own date range) */
+    renderBenchmark();
   }
 
   function shiftMonth(key, delta) {
@@ -2021,12 +2059,53 @@
 
   var colBenchAll = false;
 
-  function renderBenchmark(rows) {
+  var benchHistRows = null;
+
+  function benchSeries() {
+    var today = istToday();
+    if (!benchFrom || !benchTo) {
+      benchFrom = dayAdd(today, -29);
+      benchTo = today;
+    }
+    return dailySeries(benchFrom, benchTo, benchHistRows || histRows);
+  }
+
+  function loadBenchRange(then) {
+    if (!benchFrom || !benchTo) { if (then) then(); return; }
+    api('/api/admin/history?from=' + benchFrom + '&to=' + benchTo).then(function (res) {
+      if (res.body && res.body.ok) benchHistRows = res.body.rows || [];
+      if (then) then();
+    }).catch(function () { if (then) then(); });
+  }
+
+  function setBenchRange(from, to, then) {
+    benchFrom = from;
+    benchTo = to;
+    $('benchFrom').value = from;
+    $('benchTo').value = to;
+    loadBenchRange(function () {
+      renderBenchmark();
+      if (then) then();
+    });
+  }
+
+  function autoTarget(rows) {
+    var withData = rows.filter(function (r) { return r.total > 0; });
+    if (!withData.length) return 0;
+    var sum = withData.reduce(function (n, r) { return n + r.total; }, 0);
+    return Math.round((sum / withData.length) / 100) * 100;
+  }
+
+  function renderBenchmark() {
     var box = $('colBenchTable');
     box.textContent = '';
-    $('colTargetNote').textContent = 'Target ' + inr(colTarget) + ' per day';
-    $('colBenchNote').textContent = 'Every day in the range, measured against ' +
-      (colTargetMode === 'tokens' ? colTarget + ' tokens' : inr(colTarget)) + ' a day.';
+    var rows = benchSeries();
+    var target = colTargetAuto ? autoTarget(rows) : colTarget;
+    var targetText = colTargetMode === 'tokens' ? target + ' tokens' : inr(target);
+
+    $('colTargetNote').textContent = 'Target ' + targetText + ' per day' + (colTargetAuto ? ' (auto)' : '');
+    $('colBenchNote').textContent = 'Every day in the range, measured against ' + targetText + ' a day' +
+      (colTargetAuto ? ' - the target is the average of the days shown.' : '.');
 
     /* only days that actually have a figure - a day with no entry is not "below target" */
     var list = rows.filter(function (r) { return seriesValue(r, colTargetMode) > 0; }).reverse();
@@ -2040,7 +2119,7 @@
       emptyChart(box, 'No collections in this range yet - save a day above and it appears here.');
       return;
     }
-    var maxDev = Math.max.apply(null, values.map(function (v) { return Math.abs(v - colTarget); })) || 1;
+    var maxDev = Math.max.apply(null, values.map(function (v) { return Math.abs(v - target); })) || 1;
 
     var wrap = document.createElement('div');
     wrap.className = 'bench-list';
@@ -2048,7 +2127,7 @@
     shown.forEach(function (r, idx) {
       var v = seriesValue(r, colTargetMode);
       var prev = idx > 0 ? seriesValue(shown[idx - 1], colTargetMode) : null;
-      var dev = v - colTarget;
+      var dev = v - target;
       var above = dev >= 0;
 
       var row = document.createElement('div');
@@ -2119,6 +2198,14 @@
     if (!$('colDate').value) $('colDate').value = istToday();
     if (!colEditing) colEditing = $('colDate').value;
 
+    if (!benchFrom || !benchTo) {
+      var t0 = istToday();
+      benchFrom = dayAdd(t0, -29);
+      benchTo = t0;
+      $('benchFrom').value = benchFrom;
+      $('benchTo').value = benchTo;
+    }
+
     renderTracked();
     renderSummaryCards();
     renderRegister();
@@ -2127,6 +2214,59 @@
   }
 
   /* ---------- events ---------- */
+
+  function unlockCollections() {
+    var pin = ($('colPinInput').value || '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      $('colPinError').textContent = 'Enter the 4-digit PIN.';
+      return;
+    }
+    $('colPinError').textContent = 'Checking...';
+    /* plain fetch: a wrong PIN is a 401 and must NOT log the whole admin out */
+    fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: pin })
+    }).then(function (r) {
+      return r.json().then(function (b) { return { status: r.status, body: b }; });
+    }).then(function (res) {
+      if (res.body && res.body.ok) {
+        session = res.body.session || session;
+        sessionStorage.setItem(SESSION_KEY, session);
+        colUnlocked = true;
+        sessionStorage.setItem('dhaba_col_unlocked', '1');
+        $('colPinInput').value = '';
+        $('colPinError').textContent = '';
+        showColLock(false);
+        renderCollections();
+      } else {
+        $('colPinError').textContent = 'Wrong PIN.';
+        $('colPinInput').value = '';
+      }
+    }).catch(function () { $('colPinError').textContent = 'No internet. Try again.'; });
+  }
+
+  $('colUnlockBtn').addEventListener('click', unlockCollections);
+  $('colPinInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') unlockCollections();
+  });
+
+  $('colLockBtn').addEventListener('click', function () {
+    colUnlocked = false;
+    sessionStorage.removeItem('dhaba_col_unlocked');
+    showColLock(true);
+    $('colPinInput').value = '';
+    $('colPinError').textContent = '';
+  });
+
+  $('colThemeChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    colTheme = chip.getAttribute('data-theme');
+    localStorage.setItem('dhaba_col_theme', colTheme);
+    applyColTheme();
+    renderCollections();
+  });
 
   $('colDate').addEventListener('change', function () { loadDay($('colDate').value); });
   $('colTodayBtn').addEventListener('click', function () { loadDay(istToday()); });
@@ -2221,19 +2361,44 @@
   $('colTargetChips').addEventListener('click', function (e) {
     var chip = e.target.closest('.chip');
     if (!chip) return;
-    colTarget = Number(chip.getAttribute('data-target'));
+    var val = chip.getAttribute('data-target');
+    colTargetAuto = val === 'auto';
+    if (!colTargetAuto) colTarget = Number(val);
     $('colTargetInput').value = '';
     setChips($('colTargetChips'), chip);
-    renderAnalytics();
+    renderBenchmark();
   });
 
   $('colTargetInput').addEventListener('input', function () {
     var v = Number($('colTargetInput').value || 0);
     if (v > 0) {
       colTarget = v;
+      colTargetAuto = false;
       Array.prototype.forEach.call($('colTargetChips').children, function (c) { c.className = 'chip'; });
-      renderAnalytics();
+      renderBenchmark();
     }
+  });
+
+  $('benchPresetChips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    benchPreset = chip.getAttribute('data-bp');
+    setChips($('benchPresetChips'), chip);
+    var today = istToday();
+    if (benchPreset === 'all') {
+      var days = colEntries().map(function (c) { return c.day; }).sort();
+      setBenchRange(days.length ? days[0] : dayAdd(today, -29), today);
+    } else {
+      setBenchRange(dayAdd(today, -(Number(benchPreset) - 1)), today);
+    }
+  });
+
+  $('benchFrom').addEventListener('change', function () {
+    if ($('benchFrom').value) setBenchRange($('benchFrom').value, benchTo || istToday());
+  });
+
+  $('benchTo').addEventListener('change', function () {
+    if ($('benchTo').value) setBenchRange(benchFrom || dayAdd(istToday(), -29), $('benchTo').value);
   });
 
   $('colBenchMore').addEventListener('click', function () {
@@ -2371,7 +2536,17 @@
     };
   }
 
+  function esc(txt) {
+    return String(txt == null ? '' : txt)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function showPreview(parsed, fileName) {
+    fileName = esc(fileName);
     pendingRows = parsed.rows;
     var box = $('colPreview');
     var txt = $('colPreviewText');
@@ -2454,7 +2629,7 @@
         pendingRows = null;
         $('colPreview').className = 'upload-preview hidden';
 
-        /* widen the analytics range so the imported days are on the charts */
+        /* widen both ranges so the imported days are on every chart */
         var days = rows.map(function (r) { return r.day; }).sort();
         if (days.length) {
           var today = istToday();
@@ -2463,6 +2638,14 @@
           if (colTo > today) colTo = today;
           $('colFrom').value = colFrom;
           $('colTo').value = colTo;
+
+          if (!benchFrom || days[0] < benchFrom) benchFrom = days[0];
+          if (!benchTo || days[days.length - 1] > benchTo) benchTo = days[days.length - 1];
+          if (benchTo > today) benchTo = today;
+          $('benchFrom').value = benchFrom;
+          $('benchTo').value = benchTo;
+          benchHistRows = null;
+          loadBenchRange();
         }
 
         reloadColRange(function () { renderCollections(); });
