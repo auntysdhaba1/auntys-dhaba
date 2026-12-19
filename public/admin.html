@@ -517,10 +517,10 @@
 
     <section class="card">
       <div class="queue-head">
-        <div class="label">Daily target benchmark</div>
+        <div class="label">Day by day vs your average</div>
         <div class="queue-count" id="colTargetNote"></div>
       </div>
-      <p class="bench-note" id="colBenchNote">Every day in the range, measured against the target.</p>
+      <p class="bench-note" id="colBenchNote">Every day's total, compared with your daily average. Green = above, red = below.</p>
       <div class="analytics-controls">
         <label class="col-field"><span>From</span><input type="date" id="benchFrom"></label>
         <label class="col-field"><span>To</span><input type="date" id="benchTo"></label>
@@ -533,7 +533,7 @@
       </div>
       <div class="analytics-controls">
         <div class="chips-row" id="colTargetChips">
-          <button class="chip on" data-target="auto" type="button">Auto</button>
+          <button class="chip on" data-target="auto" type="button">Average</button>
           <button class="chip" data-target="8000" type="button">&#8377;8,000</button>
           <button class="chip" data-target="9000" type="button">&#8377;9,000</button>
           <button class="chip" data-target="10000" type="button">&#8377;10,000</button>
@@ -586,6 +586,6 @@
 </div>
 
 <script src="/vendor/qrcode.js?v=1"></script>
-<script src="/admin.js?v=19"></script>
+<script src="/admin.js?v=20"></script>
 </body>
 </html>

@@ -2078,11 +2078,27 @@
     }).catch(function () { if (then) then(); });
   }
 
+  function syncBenchChips() {
+    var len = (benchFrom && benchTo) ? dayDiff(benchFrom, benchTo) + 1 : 0;
+    var match = String(len);
+    var found = false;
+    Array.prototype.forEach.call($('benchPresetChips').children, function (c) {
+      var bp = c.getAttribute('data-bp');
+      var on = bp === match;
+      if (on) found = true;
+      c.className = 'chip' + (on ? ' on' : '');
+    });
+    if (!found) {
+      Array.prototype.forEach.call($('benchPresetChips').children, function (c) { c.className = 'chip'; });
+    }
+  }
+
   function setBenchRange(from, to, then) {
     benchFrom = from;
     benchTo = to;
     $('benchFrom').value = from;
     $('benchTo').value = to;
+    syncBenchChips();
     loadBenchRange(function () {
       renderBenchmark();
       if (then) then();
@@ -2118,15 +2134,15 @@
     var totalInRange = rows.reduce(function (n, r) { return n + r.total; }, 0);
     var activeDays = rows.filter(function (r) { return r.total > 0; }).length;
 
-    $('colTargetNote').textContent = 'Target ' + targetText + ' per day' + (colTargetAuto ? ' (auto)' : '');
+    $('colTargetNote').textContent = 'Comparing with ' + targetText + ' a day' + (colTargetAuto ? ' (your average)' : '');
     $('colBenchNote').textContent = colTargetAuto
-      ? 'Auto target: ' + inr(totalInRange) + ' over ' + rows.length + ' day' + (rows.length === 1 ? '' : 's') +
+      ? 'Your average: ' + inr(totalInRange) + ' over ' + rows.length + ' day' + (rows.length === 1 ? '' : 's') +
         ' = ' + inr(rows.length ? totalInRange / rows.length : 0) + ' a day' +
         (activeDays && activeDays < rows.length
           ? ' (counting only the ' + activeDays + ' day' + (activeDays === 1 ? '' : 's') + ' with takings: ' +
             inr(totalInRange / activeDays) + ' a day)'
           : '')
-      : 'Every day in the range, measured against ' + targetText + ' a day.';
+      : 'Every day is compared with the fixed figure of ' + targetText + ' a day.';
 
     /* only days that actually have a figure - a day with no entry is not "below target" */
     var list = rows.filter(function (r) { return seriesValue(r, colTargetMode) > 0; }).reverse();
@@ -2185,7 +2201,7 @@
 
       var label = document.createElement('span');
       label.className = 'bench-label ' + (above ? 'above' : 'below');
-      label.textContent = above ? 'Above target' : 'Below target';
+      label.textContent = above ? 'Above average' : 'Below average';
 
       var delta = document.createElement('span');
       delta.className = 'bench-delta';
@@ -2346,6 +2362,7 @@
     $('benchFrom').value = benchFrom;
     $('benchTo').value = benchTo;
     benchHistRows = null;
+    syncBenchChips();
     reloadColRange(function () {
       loadBenchRange(function () { renderCollections(); });
     });
