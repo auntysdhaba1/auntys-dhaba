@@ -1796,7 +1796,7 @@
       head.appendChild(th);
     });
     table.appendChild(head);
-    entries.slice(0, 60).forEach(function (c) {
+    entries.forEach(function (c) {
       var tr = document.createElement('tr');
       var d = document.createElement('td');
       d.textContent = c.day;
@@ -1837,7 +1837,7 @@
   function renderRegister() {
     var box = $('colRegister');
     box.textContent = '';
-    var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? 1 : -1; }).slice(0, 40);
+    var entries = colEntries().slice().sort(function (a, b) { return a.day < b.day ? 1 : -1; });
     if (!entries.length) {
       emptyChart(box, 'No days saved yet.');
       return;
@@ -2323,8 +2323,15 @@
         cols.day = dIdx;
         var uIdx = cells.findIndex(function (c) { return /upi|online|gpay|phonepe|paytm/.test(c); });
         var cIdx = cells.findIndex(function (c) { return /cash|nakad/.test(c); });
-        cols.upi = uIdx > -1 ? uIdx : (dIdx === 0 ? 1 : 0);
-        cols.cash = cIdx > -1 ? cIdx : (cols.upi === 1 ? 2 : cols.upi + 1);
+        var tIdx = cells.findIndex(function (c) { return /^(total|amount|collection|sale)/.test(c); });
+        if (uIdx === -1 && cIdx === -1 && tIdx > -1) {
+          cols.upi = -1;
+          cols.cash = tIdx;
+          cols.single = true;
+        } else {
+          cols.upi = uIdx > -1 ? uIdx : (dIdx === 0 ? 1 : 0);
+          cols.cash = cIdx > -1 ? cIdx : (cols.upi === 1 ? 2 : cols.upi + 1);
+        }
         break;
       }
     }
@@ -2332,19 +2339,36 @@
     var startRow = headerIdx > -1 ? headerIdx + 1 : 0;
     var byDay = {};
     var skipped = 0;
+    var noDate = 0;
+    var zeroAmount = 0;
+    var entries = 0;
 
     for (var i = startRow; i < matrix.length; i++) {
       var row = matrix[i] || [];
       if (!row.length) continue;
       var day = parseDay(row[cols.day]);
-      if (!day) { if (String(row.join('')).trim()) skipped++; continue; }
-      var upi = parseMoney(row[cols.upi]);
+      if (!day) {
+        if (String(row.join('')).trim()) { skipped++; noDate++; }
+        continue;
+      }
+      var upi = cols.upi > -1 ? parseMoney(row[cols.upi]) : 0;
       var cash = parseMoney(row[cols.cash]);
-      if (upi <= 0 && cash <= 0) { skipped++; continue; }
-      byDay[day] = { day: day, upi: Math.max(0, upi), cash: Math.max(0, cash) };
+      if (upi <= 0 && cash <= 0) { skipped++; zeroAmount++; continue; }
+      /* several rows can belong to the same date - add them up */
+      if (!byDay[day]) byDay[day] = { day: day, upi: 0, cash: 0 };
+      byDay[day].upi += Math.max(0, upi);
+      byDay[day].cash += Math.max(0, cash);
+      entries++;
     }
 
-    return { rows: Object.keys(byDay).sort().map(function (k) { return byDay[k]; }), skipped: skipped };
+    return {
+      rows: Object.keys(byDay).sort().map(function (k) { return byDay[k]; }),
+      skipped: skipped,
+      noDate: noDate,
+      zeroAmount: zeroAmount,
+      entries: entries,
+      single: cols.single
+    };
   }
 
   function showPreview(parsed, fileName) {
@@ -2369,8 +2393,16 @@
     $('colImportBtn').className = 'btn btn-sm btn-serve';
     txt.innerHTML = '<b>' + parsed.rows.length + ' day' + (parsed.rows.length === 1 ? '' : 's') + '</b> found in ' +
       fileName + ' &middot; ' + dayLabel(first) + ' to ' + dayLabel(last) + '<br>' +
+      (parsed.entries > parsed.rows.length
+        ? '<b>' + parsed.entries + ' rows</b> added up into those days<br>'
+        : '') +
       'UPI ' + inr(upi) + ' &middot; Cash ' + inr(cash) + ' &middot; Total ' + inr(upi + cash) +
-      (parsed.skipped ? '<br>' + parsed.skipped + ' row(s) skipped (no date or zero amount)' : '') +
+      (parsed.single ? '<br><b>No UPI / Cash split in this file</b> - the single amount column is recorded as cash.' : '') +
+      (parsed.skipped
+        ? '<br>' + parsed.skipped + ' row(s) skipped' +
+          (parsed.noDate ? ' &middot; ' + parsed.noDate + ' with no readable date' : '') +
+          (parsed.zeroAmount ? ' &middot; ' + parsed.zeroAmount + ' with zero amount' : '')
+        : '') +
       '<br><small>Days already saved will be replaced by the file.</small>';
   }
 

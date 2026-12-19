@@ -24,8 +24,8 @@ const PUBLIC_URL = (function () {
   return v;
 })();
 
-const APP_VERSION = 'v2.8.0';
-const BUILD_TIME = '21 Dec 2026, 9:20 am IST';
+const APP_VERSION = 'v2.8.1';
+const BUILD_TIME = '21 Dec 2026, 11:05 am IST';
 const STAMP = APP_VERSION + ' \u00b7 ' + BUILD_TIME;
 
 const SESSION_MS = 8 * 60 * 60 * 1000; // admin stays logged in 8 hours
@@ -761,7 +761,8 @@ async function handle(req, res) {
           return sendJson(res, 400, { ok: false, error: 'too_many', message: 'Please import at most 2000 days at a time.' });
         }
 
-        let imported = 0;
+        /* several rows can belong to the same date - add them up, never drop them */
+        const byDay = new Map();
         let skipped = 0;
         rows.forEach(r => {
           const day = String((r && r.day) || '');
@@ -769,13 +770,21 @@ async function handle(req, res) {
           const upi = Math.max(0, Math.round((Number(r.upi) || 0) * 100) / 100);
           const cash = Math.max(0, Math.round((Number(r.cash) || 0) * 100) / 100);
           if (!upi && !cash) { skipped++; return; }
+          const cur = byDay.get(day) || { upi: 0, cash: 0 };
+          cur.upi += upi;
+          cur.cash += cash;
+          byDay.set(day, cur);
+        });
+
+        let imported = 0;
+        byDay.forEach((val, day) => {
           let rec = state.collections.find(c => c.day === day);
           if (!rec) {
             rec = { day: day, upi: 0, cash: 0 };
             state.collections.push(rec);
           }
-          rec.upi = upi;
-          rec.cash = cash;
+          rec.upi = Math.round(val.upi * 100) / 100;
+          rec.cash = Math.round(val.cash * 100) / 100;
           rec.updatedAt = new Date().toISOString();
           imported++;
         });
